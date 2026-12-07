@@ -2,9 +2,9 @@
 
 ## 2026/12/7 · infer-turbo 0.2.2
 
-| 验证日期 | infer-turbo 版本 | 对比基线 | 本次验证的优化特性 |
-| --- | --- | --- | --- |
-| 2026/12/7 | 0.2.2 | vLLM Ascend v0.30.0 / Dspark K8 | static kernel、[all reduce 通信量化](../docs/features/quantized-allreduce.md)、lm head 量化 |
+| 验证日期 | infer-turbo 版本 | 对比基线 | 本次验证的优化特性 | 对应的 vLLM / vLLM Ascend 版本 | 服务脚本配置 |
+| --- | --- | --- | --- | --- | --- |
+| 2026/12/7 | 0.2.2 | vLLM Ascend v0.30.0 / Dspark K8 | static kernel、[all reduce 通信量化](../docs/features/quantized-allreduce.md)、lm head 量化 | vLLM 0.30.0 / vLLM Ascend 0.30.0 | 待补充本次 S1–S9 验证使用的服务启动脚本或配置链接 |
 
 TTFT 为首个 token 的延迟，TPOT 为每个输出 token 的耗时，单位均为秒。对比列按 `（优化后耗时 − 基线耗时）/ 基线耗时 × 100%` 计算。🟢 表示延迟下降（性能提升），🔴 表示延迟上升（性能劣化）。
 
