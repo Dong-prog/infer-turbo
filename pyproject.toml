@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "infer_turbo"
+name = "infer-turbo"
 version = "0.2.2"
 description = "Incremental inference optimizations for vLLM Ascend 0.30.0"
 readme = "README.md"

@@ -45,7 +45,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
-          echo "artifact=infer_turbo-$version-vllm-ascend-$baseline" >> "$GITHUB_OUTPUT"
+          stem=${filename%.whl}
+          echo "artifact=${stem/#infer_turbo-/infer-turbo-}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         id: upload
         with:

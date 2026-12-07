@@ -105,7 +105,7 @@ git push -u origin backport/quant-allreduce-v0.30.0
 
 **给使用者。** 在本文开头按基线选择对应的 Release，从 Assets 下载 wheel，并用发布说明中的 SHA-256 核验文件。
 
-**给开发者。** 要验证 PR 或某次合入的特定提交，打开 [infer_turbo wheel 工作流](https://github.com/NAIE-lab/infer-turbo/actions/workflows/infer_turbo_wheel.yml)，选择对应分支和提交 SHA 的成功运行，在摘要的 **下载本次构建** 中点击带完整文件名的链接。这里下载的是 ZIP，解压得到 wheel。产物名包含插件版本和目标 vLLM Ascend 版本；同版本的不同提交以运行记录区分。
+**给开发者。** 要验证 PR 或某次合入的特定提交，打开 [infer_turbo wheel 工作流](https://github.com/NAIE-lab/infer-turbo/actions/workflows/infer_turbo_wheel.yml)，选择对应分支和提交 SHA 的成功运行，在摘要的 **下载本次构建** 中点击带完整文件名的链接。这里下载的是 ZIP，解压得到 wheel。例如，下载 `infer-turbo-0.2.2-py3-none-any.zip` 后，解压得到可直接用 pip 安装的 `infer_turbo-0.2.2-py3-none-any.whl`。项目名为 `infer-turbo`，wheel 文件名按 Python 打包规范使用下划线。目标 vLLM Ascend 版本和提交号见运行摘要。
 
 **给维护者。** 发布新版本时，在同一个 PR 中更新 `pyproject.toml` 的 `version` 和本指南的推荐下载信息（版本、文件名、标签链接）。`main` 的构建产物可从 Actions 下载。发布分支 `releases/v<版本>` 的 `push` 通过 CPU 测试后，工作流将本次测试的 wheel 原样上传到 `v<基线版本>-infer-turbo-v<插件版本>` 的 GitHub Release。已发布版本保留首次发布的文件，后续同版本构建可从 Actions 获取。PR 构建仅提供 Actions 产物。
 
