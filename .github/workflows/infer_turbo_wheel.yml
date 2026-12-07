@@ -1,0 +1,120 @@
+name: infer_turbo wheel
+
+on:
+  pull_request:
+    branches: ['*release']
+    paths:
+      - 'plugins/infer_turbo/**'
+      - 'tests/ut/infer_turbo/**'
+      - 'tests/e2e/infer_turbo/**'
+      - '.github/workflows/infer_turbo_wheel.yml'
+  push:
+    branches: ['*release']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact }}
+      version: ${{ steps.package.outputs.version }}
+      baseline: ${{ steps.package.outputs.baseline }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist plugins/infer_turbo
+          python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-deps dist/*.whl
+      - run: |
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/tests/ut/infer_turbo/test_quant_allreduce.py"
+      - name: Identify the tested wheel
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        id: package
+        run: |
+          filename=$(basename dist/*.whl)
+          version=$(python -c "from importlib.metadata import version; print(version('infer_turbo'))")
+          baseline=$(python -c "from importlib.metadata import requires; print(next(r.split('==')[1] for r in requires('infer_turbo') if r.startswith('vllm-ascend==')))")
+          if [[ "$TARGET_BRANCH" == *release && "$TARGET_BRANCH" != "${baseline}release" ]]; then
+            echo "::error::Wheel requires vllm-ascend $baseline but targets branch $TARGET_BRANCH"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+          echo "artifact=infer_turbo-$version-vllm-ascend-$baseline" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: dist/*.whl
+          if-no-files-found: error
+      - name: Show wheel download
+        env:
+          FILE: ${{ steps.package.outputs.filename }}
+          BASELINE: ${{ steps.package.outputs.baseline }}
+          DOWNLOAD: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          {
+            echo "## 下载本次构建"
+            echo
+            echo "适用环境：vLLM 与 vLLM Ascend $BASELINE。CPU 打包测试已通过。"
+            echo
+            echo "[下载 \`$FILE\` 的 ZIP]($DOWNLOAD)，解压后使用 pip 安装。"
+            echo
+            echo "提交：\`$GITHUB_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: build-and-test
+    if: github.event_name == 'push' && endsWith(github.ref, 'release') && github.repository == 'NAIE-lab/infer-turbo'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: infer-turbo-release-${{ needs.build-and-test.outputs.baseline }}-${{ needs.build-and-test.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-test.outputs.artifact }}
+          path: dist
+      - name: Publish the first tested wheel for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build-and-test.outputs.version }}
+          BASELINE: ${{ needs.build-and-test.outputs.baseline }}
+        run: |
+          tag="v${BASELINE}-infer-turbo-v${VERSION}"
+          wheel=$(basename dist/*.whl)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists. This build is available in Actions."
+            exit 0
+          fi
+          download="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$wheel"
+          checksum=$(sha256sum "dist/$wheel" | cut -d' ' -f1)
+          {
+            echo "适用于已安装 vLLM 和 vLLM Ascend **$BASELINE** 的环境。"
+            echo
+            echo "**[下载 $wheel]($download)**"
+            echo
+            echo '~~~bash'
+            echo "pip install $wheel"
+            echo '~~~'
+            echo
+            echo '通信量化默认关闭。请将 `{"quantized_all_reduce_config":{"enable":true}}` 合入已有的 `--additional-config`，并重启服务和所有 worker。'
+            echo
+            echo "SHA-256：\`$checksum\`"
+            echo
+            echo "[CPU 打包验证记录]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) · 提交 \`$GITHUB_SHA\`"
+          } > "$RUNNER_TEMP/infer-turbo-release.md"
+          gh release create "$tag" "dist/$wheel" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest=false --title "infer_turbo $VERSION · vLLM Ascend $BASELINE" \
+            --notes-file "$RUNNER_TEMP/infer-turbo-release.md"
