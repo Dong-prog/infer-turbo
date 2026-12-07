@@ -1,67 +1,102 @@
 # infer-turbo
 
-`infer_turbo` 是面向 `vllm==0.30.0` 和 `vllm-ascend==0.30.0` 的增量插件。本仓库只维护增量插件、测试和 wheel 构建配置。构建时只需检出本仓库，运行时由已安装的 vLLM Ascend 提供基线实现。团队成员向 `NAIE-lab/infer-turbo` 的 `main` 分支提交优化。需要交付到特定基线时，再将选定的优化回移到与上游同名的发布分支，例如 [releases/v0.30.0](https://github.com/NAIE-lab/infer-turbo/tree/releases/v0.30.0)。CI 将已合入的优化一起打成一个 wheel，用户可以直接安装目标版本，无需逐个安装历史补丁。
+**infer-turbo 是面向 vLLM / vLLM Ascend 的性能优化插件。** 它把基线之外的优化打成独立 wheel，安装到已有推理环境后由 vLLM 加载。当前发布版适配 vLLM **0.30.0** 与 vLLM Ascend **0.30.0**，提供 Atlas A2 上的 **INT8 AllReduce 通信量化**。这项优化针对多卡间的大张量通信，默认关闭。
 
-## 下载与安装
+## 下载列表
 
-| 已安装的 vLLM / vLLM Ascend | 插件版本 | wheel 文件与获取方式 |
+以下三个版本均适配上述 0.30.0 基线。首次部署可直接安装 **0.2.2**，其中已包含前两版的通信量化和配置修复。请先用有仓库读取权限的 GitHub 账号登录。
+
+| 插件版本 | 版本说明 | 下载 |
 | --- | --- | --- |
-| 两者均为 0.30.0 | **0.2.2 · PR #19000** | [0.2.2 发布页及 wheel](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2)，也可按下文从本分支构建。 |
+| **0.2.2** | 从独立的增量插件仓库构建，包含 0.2.1 的通信量化实现。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) |
+| 0.2.1 | 修复独立启动的 EngineCore 进程读取通信量化配置的问题。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) |
+| 0.2.0 | 将上游 PR #19000 的 INT8 AllReduce 回移到 0.30.0 基线。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) |
 
-使用有权访问团队仓库的 GitHub 账号，在 Releases 下载对应版本的 wheel。验证 PR 时，从对应 Actions 运行下载构建产物。激活运行 vLLM 的 Python 环境，然后在 wheel 所在目录执行：
+## 使用指南
 
-```bash
-pip install infer_turbo-0.2.2-py3-none-any.whl
+```mermaid
+flowchart TD
+    A["核对 vLLM、vLLM Ascend 版本和设备型号"] --> B["下载匹配的 wheel，在所有推理节点安装"]
+    B --> C["将通信量化开关合入服务启动参数"]
+    C --> D["重启服务和全部 worker，发送代表性请求"]
+    D --> E{"worker 日志出现 INT8 执行记录？"}
+    E -->|是| F["对照关闭量化时的输出质量、吞吐和延迟"]
+    E -->|否| G["检查通信组、张量大小和 FlashComm1/SP 配置"]
 ```
 
-**还需启用通信量化。** 将 `{"quantized_all_reduce_config":{"enable":true}}` 合入服务已有的 `--additional-config`，重启服务和全部 worker。不设置时默认关闭。发布后的下载页提供 SHA-256 和 CI 记录，多节点安装与回滚见第 5 节。[查看已发布版本](https://github.com/NAIE-lab/infer-turbo/releases)
+### 1. 在推理环境中安装
 
-本分支以 vLLM Ascend 的 `releases/v0.30.0` 提交 [8ffce5a](https://github.com/vllm-project/vllm-ascend/commit/8ffce5a1715102102d91ceb56129e93d3307dcf2) 为基线。CPU 测试验证安装后的插件入口、量化数值和回退路径，NPU 多卡验证使用下文的基准脚本。后续适配其他基线时，从本仓库已适配该基线的提交切出与上游同名的 `releases/v<版本>` 分支，记录新基线的上游分支和提交，移植适用的增量改动，同时更新并验证插件的依赖版本。
-
-## 1. 从团队分支拉个人特性分支
-
-有仓库读取权限的成员可以[创建个人私有 fork](https://github.com/NAIE-lab/infer-turbo/fork)。若已创建过，直接复用个人 fork。以下命令使用 Bash，示例特性分支名为 `feat/quant-allreduce`。将 `YOUR_GITHUB_LOGIN` 换成自己的账号。[团队分支](https://github.com/NAIE-lab/infer-turbo/tree/main)
+在启动服务和运行 worker 的各个 Python 环境中，确认 `vllm` 和 `vllm-ascend` 均为 `0.30.0`。从上表下载 wheel，将它复制到每个节点，并与发布页的 SHA-256 对照。以下命令以 Linux 和插件 0.2.2 为例。
 
 ```bash
-# 首次配置：origin 指向个人仓库，team 指向团队仓库
-git clone https://github.com/YOUR_GITHUB_LOGIN/infer-turbo.git
-cd infer-turbo
-git remote add team https://github.com/NAIE-lab/infer-turbo.git
-
-# 每个新特性都从团队最新提交开始
-git fetch team
-git switch --no-track -c feat/quant-allreduce team/main
+python -m pip show vllm vllm-ascend
+sha256sum infer_turbo-0.2.2-py3-none-any.whl
+python -m pip install ./infer_turbo-0.2.2-py3-none-any.whl
+python -m pip check
+python -m pip show infer-turbo
 ```
 
-个人 fork 只需创建一次。开发下一项优化时，重复最后两条命令，并换一个能描述该特性的分支名。
+### 2. 启用通信量化
 
-## 2. 以 AllReduce 量化为例新增优化
-
-**用相对路径定位上游源码。** 团队增量代码统一放在 `src/`。适配上游文件时，把路径前缀 `vllm_ascend/` 换成这个目录，保留其余目录与文件名。例如，上游通信器和 Turbo 子类都位于 `distributed/device_communicators/npu_communicator.py`。Turbo 通过继承和插件注册接入，用户安装的官方 Python 文件保持原样。
-
-| 上游接入位置 | 对应的 Turbo 文件 | 职责 |
-| --- | --- | --- |
-| [平台选择通信器](https://github.com/vllm-project/vllm-ascend/blob/8ffce5a1715102102d91ceb56129e93d3307dcf2/vllm_ascend/platform.py) | [platform.py](src/platform.py) | 适配 `NPUPlatform.get_device_communicator_cls()`，返回 Turbo 子类路径。 |
-| [NPU 通信器](https://github.com/vllm-project/vllm-ascend/blob/8ffce5a1715102102d91ceb56129e93d3307dcf2/vllm_ascend/distributed/device_communicators/npu_communicator.py) | [distributed/device_communicators/npu_communicator.py](src/distributed/device_communicators/npu_communicator.py) | `TurboNPUCommunicator` 继承上游类，在 `all_reduce()` 选择量化或原有路径。 |
-| 配置工厂 | [ascend_config.py](src/ascend_config.py) | 注册具备 PR 配置字段的子类，复用正式版配置校验，处理 TP 上限、FlashComm1/SP 互斥和旧版显式开关。 |
-| PR #19000 数值实现 | [quantized_all_reduce.py](src/distributed/device_communicators/quantized_all_reduce.py) | 各 rank 共享逐通道 FP32 最大绝对值，按 `127 // world_size` 设定编码范围，使用 NPU 量化、INT8 SUM 和 NPU 反量化，返回独立 BF16 结果。 |
-
-开发下一项优化时，先定位目标调用点，再在对应相对路径添加适配代码。新增辅助函数就近放在所属模块。若两个优化共用同一个通信器入口，应在已有适配器中明确两者的选择顺序。
-平台发现阶段的 `infer_turbo.plugin:register_platform_config` 会先注册配置字段，供独立启动的 EngineCore 和 worker 在解析配置时使用。该入口返回 None，设备平台继续由官方 Ascend 插件提供。
-插件自身的注册入口保留在 [plugin.py](src/plugin.py)，由 [pyproject.toml](pyproject.toml) 声明为 `infer_turbo.plugin:register`。setuptools 将 `src/` 映射为 wheel 中的 Python 包 `infer_turbo`，对照上游实现时可访问表中的基线链接。提交特性时在 [tests/ut/infer_turbo](tests/ut/infer_turbo/test_quant_allreduce.py) 添加覆盖该路径的测试。
-
-通信量化实现来自 [PR #19000](https://github.com/vllm-project/vllm-ascend/pull/19000) 在官方 0.30.0 上的回移。**安装后默认关闭，启动服务时显式开启**：
+通信量化将符合条件的 BF16 张量量化为 INT8 后执行 AllReduce，再返回 BF16 结果。对 Atlas A2 上的四卡服务，可用以下命令启动。将 `/path/to/model` 换成模型路径。已有 `--additional-config` 时，只把 `quantized_all_reduce_config` 字段合入原 JSON，保留其他设置。
 
 ```bash
 vllm serve /path/to/model --tensor-parallel-size 4 \
   --additional-config '{"quantized_all_reduce_config":{"enable":true,"min_numel":16777216}}'
 ```
 
-已有 `--additional-config` 时把字段合入同一个 JSON。每个 worker 都必须安装相同 wheel 并重启。量化适用于 Atlas A2、2～8 个 rank 的通信组、至少二维且最后一维 ≥64 的 BF16 张量，默认门限为单次通信 32 MiB。TP4、图模式和 MTP 均不被强制关闭；小载荷继续使用原精度。FlashComm1/SP 替换 TP AllReduce 时会关闭此优化，融合通信可能绕过该入口。CPU 侧不读取 NPU 张量标量。日志 `Quantized AllReduce enabled` 表示配置已生效，各通信器首次实际执行量化后记录 `infer_turbo PR19000 INT8 AllReduce executed`。worker 计数器是 Python 调用次数，图重放不会重复计数。
+| 配置或条件 | 对服务的影响 |
+| --- | --- |
+| `enable` | 默认 `false`。改为 `true` 后重启服务和全部 worker。部署若设置了 `VLLM_PLUGINS`，请在各进程已有名单中追加 `infer_turbo`。 |
+| `min_numel` | 按**单次 AllReduce 的元素数**判断。默认 16,777,216 个 BF16 元素，即 32 MiB。小于门限的调用使用原精度。 |
+| 设备与并行度 | 量化路径支持 Atlas A2、2～8 个 rank 的通信组。其他设备上显式启用可能导致启动报错。启用量化时 TP 最大为 8，更大的非 TP 通信组使用原精度。 |
+| 张量与通信路径 | 输入须为 BF16、至少二维，且最后一维至少 64。FlashComm1/SP 替代 TP AllReduce 时，插件会关闭此项优化。融合通信也可能绕过该入口。 |
 
-### 提交前在本地复现 wheel 验证
+### 3. 验证效果与回滚
 
-从仓库根目录开始，使用独立的 Python 3.12 环境执行以下命令。临时目录可避免测试意外导入工作区代码。CI 也使用 PyTorch 2.10.0 CPU 和模拟的 NPU 算子，此步骤无需 NPU。
+先在 worker 日志中查找 `Quantized AllReduce enabled`，确认通信器已启用量化。再发送有代表性的推理请求，查找 `infer_turbo PR19000 INT8 AllReduce executed`。这是通信器首次实际执行量化的记录。若只有第一条日志，优先检查单次通信是否达到门限、输入是否为 BF16，以及请求是否经过该通信器。
+
+用同一模型、并行配置和请求集分别在开关关闭和开启时测试，比较输出质量、吞吐和延迟。要关闭量化，将已有配置中的 `enable` 改为 `false` 并重启。要卸载插件，在每个运行环境中执行 `python -m pip uninstall infer-turbo`，从显式插件名单中移除 `infer_turbo`，移除启动参数中的通信量化配置，然后重启。
+
+## 开发指南
+
+```mermaid
+flowchart TD
+    A["Fork 团队仓库，从 main 创建特性分支"] --> B["在 src 增加优化并补充测试"]
+    B --> C["构建并安装 wheel，运行 CPU 与目标设备测试"]
+    C --> D["向团队 main 提交 PR 并合入"]
+    D --> E{"该特性需要交付到哪个基线？"}
+    E -->|暂不发布| F["保留在 main，可下载 Actions 测试包"]
+    E -->|例如 0.30.0| G["挑选 main 提交，向 releases/v0.30.0 提回移 PR"]
+    G --> H["在目标基线验证并合入"]
+    H --> I["新插件版本通过 CI 后发布 Release wheel"]
+```
+
+### 1. 从 main 开发增量特性
+
+先创建或复用个人私有 fork。`origin` 指向个人 fork，`team` 指向团队仓库。把 `YOUR_GITHUB_LOGIN` 和示例分支名换成自己的值。[创建 fork](https://github.com/NAIE-lab/infer-turbo/fork)
+
+```bash
+git clone https://github.com/YOUR_GITHUB_LOGIN/infer-turbo.git
+cd infer-turbo
+git remote add team https://github.com/NAIE-lab/infer-turbo.git
+git fetch team
+git switch --no-track -c feat/my-optimization team/main
+```
+
+当前基线是上游 `releases/v0.30.0` 的 `8ffce5a`。先定位基线中的调用点，再把新增逻辑或适配器放在 `src/` 下。对应上游模块时沿用相对路径，例如 `vllm_ascend/platform.py` 对应 `src/platform.py`。setuptools 将 `src/` 映射为 wheel 内的 `infer_turbo` 包。[上游基线提交](https://github.com/vllm-project/vllm-ascend/commit/8ffce5a1715102102d91ceb56129e93d3307dcf2) · [打包配置](pyproject.toml)
+
+以通信量化为例，按调用顺序可以找到以下接入点。[上游 PR #19000](https://github.com/vllm-project/vllm-ascend/pull/19000)
+
+| 接入点 | 实现位置 |
+| --- | --- |
+| 插件发现与配置 | 平台插件入口提前注册配置，使独立启动的 EngineCore 能解析量化字段。通用插件入口注册通信器。[plugin.py](src/plugin.py) · [ascend_config.py](src/ascend_config.py) |
+| 平台与通信器选择 | 平台返回 Turbo 通信器子类。子类读取配置并在 `all_reduce()` 中选择执行路径。[platform.py](src/platform.py) · [npu_communicator.py](src/distributed/device_communicators/npu_communicator.py) |
+| 通信算子 | 对满足门限的张量计算各 rank 共享的逐通道缩放因子，执行 INT8 求和，再反量化。新增优化若共用此入口，需定义选择顺序并测试回退行为。[quantized_all_reduce.py](src/distributed/device_communicators/quantized_all_reduce.py) |
+
+### 2. 用构建出的 wheel 验证改动
+
+在仓库根目录使用独立的 Python 3.12 环境执行以下命令。CPU 测试从临时目录加载已安装的 wheel，检查插件入口、包内路径、量化数值和回退行为。`--no-deps` 仅用于此 CPU 测试环境。
 
 ```bash
 REPO=$(pwd)
@@ -73,60 +108,36 @@ python -m pip install --no-deps --force-reinstall "$TEST_DIR"/dist/*.whl
 (cd "$TEST_DIR" && python "$REPO/tests/ut/infer_turbo/test_quant_allreduce.py")
 ```
 
-测试通过时输出 `OK`。其中目录检查会确认 wheel 包含与上游同路径的通信器，且没有打入 `vllm_ascend/` 文件。`--no-deps` 用于这次 CPU 打包测试，跳过 vLLM、Ascend 运行时依赖。覆盖范围包括插件入口函数的发现和导入；真实引擎启动、HCCL 通信和模型性能属于另一项验证。仓库另附[可选的多卡基准脚本](tests/e2e/infer_turbo/bench_quantized_all_reduce.py)。
-
-## 3. 先合入 main，按需回移到发布分支
-
-在仓库根目录提交实际改动。示例将插件源码和单元测试一并提交；若改了基准脚本或工作流，也将对应文件加入提交。
+在装有对应 vLLM Ascend 基线的 Atlas A2 环境中安装同一 wheel 后，可分别验证独立进程的配置加载，以及四卡 HCCL 通信的数值和耗时。第二条命令比较同一组 80 MiB BF16 输入的原精度与量化 AllReduce 延迟。
 
 ```bash
-git add src tests/ut/infer_turbo
-git diff --cached --stat
-git commit -s -m "feat(infer_turbo): integrate PR 19000 quantized AllReduce"
-git push -u origin feat/quant-allreduce
+python tests/e2e/infer_turbo/test_spawn_config.py
+torchrun --standalone --nproc-per-node=4 tests/e2e/infer_turbo/bench_quantized_all_reduce.py
 ```
 
-1. 在 GitHub 创建 PR，选择 **base repository** 为 `NAIE-lab/infer-turbo`，**base** 为 `main`，**head repository** 为个人 fork，**compare** 为 `feat/quant-allreduce`。提交前确认页面上的变更文件只有本次特性涉及的内容。
-2. 在 PR 中写明调用入口、生效条件、回退行为和测试结果。若同一入口已有其他优化先合入，将最新的 `team/main` 合并到个人特性分支，解决冲突后重新测试并推送。
-3. 查看 PR 的 **Checks → infer_turbo wheel → build-and-test**。该任务构建 wheel、安装 wheel、在源码目录外运行 CPU 测试并上传产物。评审通过后，将 PR 合入团队的 `main` 分支。[工作流配置](.github/workflows/infer_turbo_wheel.yml)
+### 3. 先合入 main，按需回移
 
-需要交付到 0.30.0 时，从发布分支创建回移分支。下面以已 squash 合入 `main` 的单个特性为例，将 `MAIN_COMMIT_SHA` 换成对应提交号。
+将特性提交并推到个人 fork。PR 的目标选 `NAIE-lab/infer-turbo:main`，说明适用基线、启用方式、回退条件，并附上测试结果。性能改动同时记录硬件、负载和开关前后的对照数据。私有 fork 的 PR 若未触发 Actions，可在 PR 中附上本地 wheel 测试结果供评审。[团队 main 分支](https://github.com/NAIE-lab/infer-turbo/tree/main)
+
+```bash
+git add src tests
+git diff --cached --stat
+git commit -s -m "Add incremental inference optimization"
+git push -u origin feat/my-optimization
+```
+
+特性合入 `main` 后，如需交付到 0.30.0，从团队的 `releases/v0.30.0` 新建回移分支。以下示例适用于已 squash 为单个提交的特性，将 `MAIN_COMMIT_SHA` 换成其在 `main` 上的提交号。
 
 ```bash
 git fetch team
-git switch --no-track -c backport/quant-allreduce-v0.30.0 team/releases/v0.30.0
+git switch --no-track -c backport/my-optimization-v0.30.0 team/releases/v0.30.0
 git cherry-pick -x MAIN_COMMIT_SHA
-git push -u origin backport/quant-allreduce-v0.30.0
+git push -u origin backport/my-optimization-v0.30.0
 ```
 
-向 `NAIE-lab/infer-turbo` 提交以 `releases/v0.30.0` 为目标的 PR，关联原特性 PR，验证该版本的兼容性后合入。
+向 `releases/v0.30.0` 提交回移 PR，关联原 PR，在目标基线上验证后合入。适配新的上游基线时，发布分支与上游同名，并同步更新依赖版本、基线提交和下载列表。
 
-## 4. 下载合入后 CI 构建的 wheel
+### 4. 获取测试包与发布正式版本
 
-**给使用者。** 在本文开头按基线选择对应的 Release，从 Assets 下载 wheel，并用发布说明中的 SHA-256 核验文件。
-
-**给开发者。** 要验证 PR 或某次合入的特定提交，打开 [infer_turbo wheel 工作流](https://github.com/NAIE-lab/infer-turbo/actions/workflows/infer_turbo_wheel.yml)，选择对应分支和提交 SHA 的成功运行，在摘要的 **下载本次构建** 中点击带完整文件名的链接。这里下载的是 ZIP，解压得到 wheel。例如，下载 `infer-turbo-0.2.2-py3-none-any.zip` 后，解压得到可直接用 pip 安装的 `infer_turbo-0.2.2-py3-none-any.whl`。项目名为 `infer-turbo`，wheel 文件名按 Python 打包规范使用下划线。目标 vLLM Ascend 版本和提交号见运行摘要。
-
-**给维护者。** 发布新版本时，在同一个 PR 中更新 `pyproject.toml` 的 `version` 和本指南的推荐下载信息（版本、文件名、标签链接）。`main` 的构建产物可从 Actions 下载。发布分支 `releases/v<版本>` 的 `push` 通过 CPU 测试后，工作流将本次测试的 wheel 原样上传到 `v<基线版本>-infer-turbo-v<插件版本>` 的 GitHub Release。已发布版本保留首次发布的文件，后续同版本构建可从 Actions 获取。PR 构建仅提供 Actions 产物。
-
-## 5. 在已有 vLLM Ascend 0.30.0 的环境中安装
-
-将下载的 wheel 复制到每个 worker 的 Python 环境。在 wheel 所在目录，用启动 vLLM 的同一个解释器安装。以下命令以 0.2.2 为例，其他版本请替换文件名。
-
-```bash
-python -m pip show vllm vllm-ascend
-# 确认两者均为 0.30.0 后安装本地 wheel
-pip install infer_turbo-0.2.2-py3-none-any.whl
-python -m pip check
-python -m pip show infer_turbo
-```
-
-若验证环境已有相同版本号、此次下载的是另一个提交的 wheel，可先执行 `python -m pip uninstall -y infer_turbo`，再执行上述安装命令，确保当前安装对应所选 CI 运行。
-
-安装完成后重启引擎和所有 worker。vLLM 默认发现插件；如果部署显式设置了 `VLLM_PLUGINS`，将 `infer_turbo` 追加到已有名单，并让所有 worker 使用相同配置。可用下面的命令检查包名、版本和注册入口：
-
-```bash
-python -c "from importlib.metadata import distribution; d = distribution('infer_turbo'); print(d.version, [(e.name, e.value) for e in d.entry_points if e.group == 'vllm.general_plugins'])"
-```
-
-0.2.2 应显示 `infer_turbo.plugin:register`。需要关闭单项优化时，在已有 `--additional-config` 中合入 `{"quantized_all_reduce_config":{"enable":false}}` 并重启。需要回滚整个插件时，在每个 worker 执行 `python -m pip uninstall -y infer_turbo` 并重启。
+- 验证某次提交时，在 Actions 中按分支和提交号选择成功运行，从摘要下载 ZIP 并解压。例如 `infer-turbo-0.2.2-py3-none-any.zip` 内含可用 pip 安装的 `infer_turbo-0.2.2-py3-none-any.whl`。[wheel 构建记录](https://github.com/NAIE-lab/infer-turbo/actions/workflows/infer_turbo_wheel.yml)
+- 发布新版本时，在发布改动中更新 `pyproject.toml` 的插件版本和本页下载列表。发布分支收到推送后，CI 核对分支名与 wheel 声明的 vLLM Ascend 基线，测试通过后以 `v<基线版本>-infer-turbo-v<插件版本>` 创建 Release。已有同名 Release 时，该次构建的 wheel 可从 Actions 获取。[发布工作流](.github/workflows/infer_turbo_wheel.yml) · [所有正式版本](https://github.com/NAIE-lab/infer-turbo/releases)
