@@ -2,9 +2,9 @@ name: infer_turbo wheel
 
 on:
   pull_request:
-    branches: ['*release']
+    branches: ['main', 'releases/v*']
   push:
-    branches: ['*release']
+    branches: ['main', 'releases/v*']
   workflow_dispatch:
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
           filename=$(basename dist/*.whl)
           version=$(python -c "from importlib.metadata import version; print(version('infer_turbo'))")
           baseline=$(python -c "from importlib.metadata import requires; print(next(r.split('==')[1] for r in requires('infer_turbo') if r.startswith('vllm-ascend==')))")
-          if [[ "$TARGET_BRANCH" == *release && "$TARGET_BRANCH" != "${baseline}release" ]]; then
+          if [[ "$TARGET_BRANCH" == releases/v* && "$TARGET_BRANCH" != "releases/v${baseline}" ]]; then
             echo "::error::Wheel requires vllm-ascend $baseline but targets branch $TARGET_BRANCH"
             exit 1
           fi
@@ -70,7 +70,7 @@ jobs:
 
   release:
     needs: build-and-test
-    if: github.event_name == 'push' && endsWith(github.ref, 'release') && github.repository == 'NAIE-lab/infer-turbo'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/releases/v') && github.repository == 'NAIE-lab/infer-turbo'
     runs-on: ubuntu-latest
     permissions:
       contents: write

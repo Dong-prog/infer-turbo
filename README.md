@@ -1,6 +1,6 @@
 # infer-turbo
 
-`infer_turbo` 是面向 `vllm==0.30.0` 和 `vllm-ascend==0.30.0` 的增量插件。本仓库只维护增量插件、测试和 wheel 构建配置。构建时只需检出本仓库，运行时由已安装的 vLLM Ascend 提供基线实现。团队成员向 `NAIE-lab/infer-turbo` 的 `0.30.0release` 分支提交优化。CI 将已合入的优化一起打成一个 wheel，用户可以直接安装目标版本，无需逐个安装历史补丁。
+`infer_turbo` 是面向 `vllm==0.30.0` 和 `vllm-ascend==0.30.0` 的增量插件。本仓库只维护增量插件、测试和 wheel 构建配置。构建时只需检出本仓库，运行时由已安装的 vLLM Ascend 提供基线实现。团队成员向 `NAIE-lab/infer-turbo` 的 `main` 分支提交优化。需要交付到特定基线时，再将选定的优化回移到与上游同名的发布分支，例如 [releases/v0.30.0](https://github.com/NAIE-lab/infer-turbo/tree/releases/v0.30.0)。CI 将已合入的优化一起打成一个 wheel，用户可以直接安装目标版本，无需逐个安装历史补丁。
 
 ## 下载与安装
 
@@ -16,11 +16,11 @@ pip install infer_turbo-0.2.2-py3-none-any.whl
 
 **还需启用通信量化。** 将 `{"quantized_all_reduce_config":{"enable":true}}` 合入服务已有的 `--additional-config`，重启服务和全部 worker。不设置时默认关闭。发布后的下载页提供 SHA-256 和 CI 记录，多节点安装与回滚见第 5 节。[查看已发布版本](https://github.com/NAIE-lab/infer-turbo/releases)
 
-本分支以 vLLM Ascend 的 `releases/v0.30.0` 提交 [8ffce5a](https://github.com/vllm-project/vllm-ascend/commit/8ffce5a1715102102d91ceb56129e93d3307dcf2) 为基线。CPU 测试验证安装后的插件入口、量化数值和回退路径，NPU 多卡验证使用下文的基准脚本。后续适配其他基线时，从本仓库的增量分支切出 `<版本>release` 分支，记录新基线的上游分支和提交，移植适用的增量改动，同时更新并验证插件的依赖版本。
+本分支以 vLLM Ascend 的 `releases/v0.30.0` 提交 [8ffce5a](https://github.com/vllm-project/vllm-ascend/commit/8ffce5a1715102102d91ceb56129e93d3307dcf2) 为基线。CPU 测试验证安装后的插件入口、量化数值和回退路径，NPU 多卡验证使用下文的基准脚本。后续适配其他基线时，从本仓库已适配该基线的提交切出与上游同名的 `releases/v<版本>` 分支，记录新基线的上游分支和提交，移植适用的增量改动，同时更新并验证插件的依赖版本。
 
 ## 1. 从团队分支拉个人特性分支
 
-有仓库读取权限的成员可以[创建个人私有 fork](https://github.com/NAIE-lab/infer-turbo/fork)。若已创建过，直接复用个人 fork。以下命令使用 Bash，示例特性分支名为 `feat/quant-allreduce`。将 `YOUR_GITHUB_LOGIN` 换成自己的账号。[团队分支](https://github.com/NAIE-lab/infer-turbo/tree/0.30.0release)
+有仓库读取权限的成员可以[创建个人私有 fork](https://github.com/NAIE-lab/infer-turbo/fork)。若已创建过，直接复用个人 fork。以下命令使用 Bash，示例特性分支名为 `feat/quant-allreduce`。将 `YOUR_GITHUB_LOGIN` 换成自己的账号。[团队分支](https://github.com/NAIE-lab/infer-turbo/tree/main)
 
 ```bash
 # 首次配置：origin 指向个人仓库，team 指向团队仓库
@@ -30,7 +30,7 @@ git remote add team https://github.com/NAIE-lab/infer-turbo.git
 
 # 每个新特性都从团队最新提交开始
 git fetch team
-git switch --no-track -c feat/quant-allreduce team/0.30.0release
+git switch --no-track -c feat/quant-allreduce team/main
 ```
 
 个人 fork 只需创建一次。开发下一项优化时，重复最后两条命令，并换一个能描述该特性的分支名。
@@ -75,7 +75,7 @@ python -m pip install --no-deps --force-reinstall "$TEST_DIR"/dist/*.whl
 
 测试通过时输出 `OK`。其中目录检查会确认 wheel 包含与上游同路径的通信器，且没有打入 `vllm_ascend/` 文件。`--no-deps` 用于这次 CPU 打包测试，跳过 vLLM、Ascend 运行时依赖。覆盖范围包括插件入口函数的发现和导入；真实引擎启动、HCCL 通信和模型性能属于另一项验证。仓库另附[可选的多卡基准脚本](tests/e2e/infer_turbo/bench_quantized_all_reduce.py)。
 
-## 3. 将特性 PR 合回团队分支
+## 3. 先合入 main，按需回移到发布分支
 
 在仓库根目录提交实际改动。示例将插件源码和单元测试一并提交；若改了基准脚本或工作流，也将对应文件加入提交。
 
@@ -86,9 +86,20 @@ git commit -s -m "feat(infer_turbo): integrate PR 19000 quantized AllReduce"
 git push -u origin feat/quant-allreduce
 ```
 
-1. 在 GitHub 创建 PR，选择 **base repository** 为 `NAIE-lab/infer-turbo`，**base** 为 `0.30.0release`，**head repository** 为个人 fork，**compare** 为 `feat/quant-allreduce`。提交前确认页面上的变更文件只有本次特性涉及的内容。
-2. 在 PR 中写明调用入口、生效条件、回退行为和测试结果。若同一入口已有其他优化先合入，将最新的 `team/0.30.0release` 合并到个人特性分支，解决冲突后重新测试并推送。
-3. 查看 PR 的 **Checks → infer_turbo wheel → build-and-test**。该任务构建 wheel、安装 wheel、在源码目录外运行 CPU 测试并上传产物。评审通过后，将 PR 合入团队的 `0.30.0release` 分支。[工作流配置](.github/workflows/infer_turbo_wheel.yml)
+1. 在 GitHub 创建 PR，选择 **base repository** 为 `NAIE-lab/infer-turbo`，**base** 为 `main`，**head repository** 为个人 fork，**compare** 为 `feat/quant-allreduce`。提交前确认页面上的变更文件只有本次特性涉及的内容。
+2. 在 PR 中写明调用入口、生效条件、回退行为和测试结果。若同一入口已有其他优化先合入，将最新的 `team/main` 合并到个人特性分支，解决冲突后重新测试并推送。
+3. 查看 PR 的 **Checks → infer_turbo wheel → build-and-test**。该任务构建 wheel、安装 wheel、在源码目录外运行 CPU 测试并上传产物。评审通过后，将 PR 合入团队的 `main` 分支。[工作流配置](.github/workflows/infer_turbo_wheel.yml)
+
+需要交付到 0.30.0 时，从发布分支创建回移分支。下面以已 squash 合入 `main` 的单个特性为例，将 `MAIN_COMMIT_SHA` 换成对应提交号。
+
+```bash
+git fetch team
+git switch --no-track -c backport/quant-allreduce-v0.30.0 team/releases/v0.30.0
+git cherry-pick -x MAIN_COMMIT_SHA
+git push -u origin backport/quant-allreduce-v0.30.0
+```
+
+向 `NAIE-lab/infer-turbo` 提交以 `releases/v0.30.0` 为目标的 PR，关联原特性 PR，验证该版本的兼容性后合入。
 
 ## 4. 下载合入后 CI 构建的 wheel
 
@@ -96,7 +107,7 @@ git push -u origin feat/quant-allreduce
 
 **给开发者。** 要验证 PR 或某次合入的特定提交，打开 [infer_turbo wheel 工作流](https://github.com/NAIE-lab/infer-turbo/actions/workflows/infer_turbo_wheel.yml)，选择对应分支和提交 SHA 的成功运行，在摘要的 **下载本次构建** 中点击带完整文件名的链接。这里下载的是 ZIP，解压得到 wheel。产物名包含插件版本和目标 vLLM Ascend 版本；同版本的不同提交以运行记录区分。
 
-**给维护者。** 发布新版本时，在同一个 PR 中更新 `pyproject.toml` 的 `version` 和本指南的推荐下载信息（版本、文件名、标签链接）。团队分支的 `push` 通过 CPU 测试后，工作流将本次测试的 wheel 原样上传到 `v<基线版本>-infer-turbo-v<插件版本>` 的 GitHub Release。已发布版本保留首次发布的文件，后续同版本构建可从 Actions 获取。PR 构建仅提供 Actions 产物。
+**给维护者。** 发布新版本时，在同一个 PR 中更新 `pyproject.toml` 的 `version` 和本指南的推荐下载信息（版本、文件名、标签链接）。`main` 的构建产物可从 Actions 下载。发布分支 `releases/v<版本>` 的 `push` 通过 CPU 测试后，工作流将本次测试的 wheel 原样上传到 `v<基线版本>-infer-turbo-v<插件版本>` 的 GitHub Release。已发布版本保留首次发布的文件，后续同版本构建可从 Actions 获取。PR 构建仅提供 Actions 产物。
 
 ## 5. 在已有 vLLM Ascend 0.30.0 的环境中安装
 
