@@ -4,7 +4,7 @@
 
 | 验证日期 | infer-turbo 版本 | 对比基线 | 本次验证的优化特性 | 对应的 vLLM / vLLM Ascend 版本 | 服务脚本配置 |
 | --- | --- | --- | --- | --- | --- |
-| 2026/12/7 | 0.2.2 | vLLM Ascend v0.30.0 / Dspark K8 | static kernel、[all reduce 通信量化](../docs/features/quantized-allreduce.md)、lm head 量化 | vLLM 0.30.0 / vLLM Ascend 0.30.0 |  |
+| 2026/12/7 | 0.2.2 | vLLM Ascend v0.30.0 / Dspark K8 | static kernel、[all reduce 通信量化](../docs/features/quantized-allreduce.md)、lm head 量化 | vLLM 0.30.0 / vLLM Ascend 0.30.0 | [0.2.2-20261207.sh](service-configs/0.2.2-20261207.sh) |
 
 TTFT 为首个 token 的延迟，TPOT 为每个输出 token 的耗时，单位均为秒。对比列按 `（优化后耗时 − 基线耗时）/ 基线耗时 × 100%` 计算。对比列中，绿色负值表示延迟下降（性能提升），红色正值表示延迟上升（性能劣化）。
 
@@ -22,6 +22,6 @@ TTFT 为首个 token 的延迟，TPOT 为每个输出 token 的耗时，单位�
 
 ## 归档服务启动配置
 
-每次验证前，将[启动脚本模板](service-configs/serve-template.sh)复制到同目录，按 `YYYYMMDD-插件版本-验证标识.sh` 命名。在副本中填写模型、环境变量和实际启动参数，用该副本启动服务。
+每次验证前，将[启动脚本模板](service-configs/serve-template.sh)复制到同目录，按 `插件版本-YYYYMMDD.sh` 命名。在副本中填写模型、环境变量和实际启动参数，用该副本启动服务。
 
-将实际使用的脚本与性能记录一同提交。在该次验证的“服务脚本配置”单元格中，用相对链接指向脚本，例如 `[启动配置](service-configs/YYYYMMDD-插件版本-验证标识.sh)`。如果基线组、优化组或不同场景使用了不同配置，分别保存，并在单元格中标明各链接对应的组别或场景。
+将实际使用的脚本与性能记录一同提交。在该次验证的“服务脚本配置”单元格中，用相对链接指向脚本，例如 `[启动配置](service-configs/插件版本-YYYYMMDD.sh)`。如果基线组、优化组或不同场景使用了不同配置，可按组别或场景建子目录，分别保存同名脚本，并在单元格中注明各链接对应的配置。
