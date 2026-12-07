@@ -6,11 +6,11 @@
 
 用有仓库读取权限的 GitHub 账号下载。先核对环境中的 vLLM 和 vLLM Ascend 版本，再选择对应行的 wheel。同一基线可直接安装目标版本。
 
-| 插件版本 | vLLM / vLLM Ascend | 版本说明 | 下载 |
-| --- | --- | --- | --- |
-| **0.2.2** | 0.30.0 / 0.30.0 | 推荐安装。由独立的增量插件仓库构建。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) |
-| 0.2.1 | 0.30.0 / 0.30.0 | 修复独立启动的 EngineCore 读取特性配置的问题。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) |
-| 0.2.0 | 0.30.0 / 0.30.0 | 早期版本，供已有部署复现或回滚。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) |
+| 插件版本 | vLLM / vLLM Ascend | 版本说明 | 下载 | 性能数据 |
+| --- | --- | --- | --- | --- |
+| **0.2.2** | 0.30.0 / 0.30.0 | 推荐安装。由独立的增量插件仓库构建。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) | [查看 S1–S9 性能报告](https://github.com/NAIE-lab/infer-turbo/blob/releases/v0.30.0/tests/performance.md) |
+| 0.2.1 | 0.30.0 / 0.30.0 | 修复独立启动的 EngineCore 读取特性配置的问题。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) | — |
+| 0.2.0 | 0.30.0 / 0.30.0 | 早期版本，供已有部署复现或回滚。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) | — |
 
 ## 使用指南
 
