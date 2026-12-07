@@ -16,7 +16,5 @@ infer_turbo = "infer_turbo.plugin:register"
 [project.entry-points."vllm.platform_plugins"]
 infer_turbo = "infer_turbo.plugin:register_platform_config"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["infer_turbo", "infer_turbo.*"]
-namespaces = false
+[tool.setuptools.package-dir]
+infer_turbo = "src"

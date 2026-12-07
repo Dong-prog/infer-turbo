@@ -37,18 +37,18 @@ git switch --no-track -c feat/quant-allreduce team/main
 
 ## 2. 以 AllReduce 量化为例新增优化
 
-**用相对路径定位上游源码。** 团队增量代码统一放在 `src/infer_turbo/`。适配上游文件时，把路径前缀 `vllm_ascend/` 换成这个目录，保留其余目录与文件名。例如，上游通信器和 Turbo 子类都位于 `distributed/device_communicators/npu_communicator.py`。Turbo 通过继承和插件注册接入，用户安装的官方 Python 文件保持原样。
+**用相对路径定位上游源码。** 团队增量代码统一放在 `src/`。适配上游文件时，把路径前缀 `vllm_ascend/` 换成这个目录，保留其余目录与文件名。例如，上游通信器和 Turbo 子类都位于 `distributed/device_communicators/npu_communicator.py`。Turbo 通过继承和插件注册接入，用户安装的官方 Python 文件保持原样。
 
 | 上游接入位置 | 对应的 Turbo 文件 | 职责 |
 | --- | --- | --- |
-| [平台选择通信器](https://github.com/vllm-project/vllm-ascend/blob/8ffce5a1715102102d91ceb56129e93d3307dcf2/vllm_ascend/platform.py) | [platform.py](src/infer_turbo/platform.py) | 适配 `NPUPlatform.get_device_communicator_cls()`，返回 Turbo 子类路径。 |
-| [NPU 通信器](https://github.com/vllm-project/vllm-ascend/blob/8ffce5a1715102102d91ceb56129e93d3307dcf2/vllm_ascend/distributed/device_communicators/npu_communicator.py) | [distributed/device_communicators/npu_communicator.py](src/infer_turbo/distributed/device_communicators/npu_communicator.py) | `TurboNPUCommunicator` 继承上游类，在 `all_reduce()` 选择量化或原有路径。 |
-| 配置工厂 | [ascend_config.py](src/infer_turbo/ascend_config.py) | 注册具备 PR 配置字段的子类，复用正式版配置校验，处理 TP 上限、FlashComm1/SP 互斥和旧版显式开关。 |
-| PR #19000 数值实现 | [quantized_all_reduce.py](src/infer_turbo/distributed/device_communicators/quantized_all_reduce.py) | 各 rank 共享逐通道 FP32 最大绝对值，按 `127 // world_size` 设定编码范围，使用 NPU 量化、INT8 SUM 和 NPU 反量化，返回独立 BF16 结果。 |
+| [平台选择通信器](https://github.com/vllm-project/vllm-ascend/blob/8ffce5a1715102102d91ceb56129e93d3307dcf2/vllm_ascend/platform.py) | [platform.py](src/platform.py) | 适配 `NPUPlatform.get_device_communicator_cls()`，返回 Turbo 子类路径。 |
+| [NPU 通信器](https://github.com/vllm-project/vllm-ascend/blob/8ffce5a1715102102d91ceb56129e93d3307dcf2/vllm_ascend/distributed/device_communicators/npu_communicator.py) | [distributed/device_communicators/npu_communicator.py](src/distributed/device_communicators/npu_communicator.py) | `TurboNPUCommunicator` 继承上游类，在 `all_reduce()` 选择量化或原有路径。 |
+| 配置工厂 | [ascend_config.py](src/ascend_config.py) | 注册具备 PR 配置字段的子类，复用正式版配置校验，处理 TP 上限、FlashComm1/SP 互斥和旧版显式开关。 |
+| PR #19000 数值实现 | [quantized_all_reduce.py](src/distributed/device_communicators/quantized_all_reduce.py) | 各 rank 共享逐通道 FP32 最大绝对值，按 `127 // world_size` 设定编码范围，使用 NPU 量化、INT8 SUM 和 NPU 反量化，返回独立 BF16 结果。 |
 
 开发下一项优化时，先定位目标调用点，再在对应相对路径添加适配代码。新增辅助函数就近放在所属模块。若两个优化共用同一个通信器入口，应在已有适配器中明确两者的选择顺序。
 平台发现阶段的 `infer_turbo.plugin:register_platform_config` 会先注册配置字段，供独立启动的 EngineCore 和 worker 在解析配置时使用。该入口返回 None，设备平台继续由官方 Ascend 插件提供。
-插件自身的注册入口保留在 [plugin.py](src/infer_turbo/plugin.py)，由 [pyproject.toml](pyproject.toml) 声明为 `infer_turbo.plugin:register`。setuptools 从 `src/infer_turbo/` 打包插件，对照上游实现时可访问表中的基线链接。提交特性时在 [tests/ut/infer_turbo](tests/ut/infer_turbo/test_quant_allreduce.py) 添加覆盖该路径的测试。
+插件自身的注册入口保留在 [plugin.py](src/plugin.py)，由 [pyproject.toml](pyproject.toml) 声明为 `infer_turbo.plugin:register`。setuptools 将 `src/` 映射为 wheel 中的 Python 包 `infer_turbo`，对照上游实现时可访问表中的基线链接。提交特性时在 [tests/ut/infer_turbo](tests/ut/infer_turbo/test_quant_allreduce.py) 添加覆盖该路径的测试。
 
 通信量化实现来自 [PR #19000](https://github.com/vllm-project/vllm-ascend/pull/19000) 在官方 0.30.0 上的回移。**安装后默认关闭，启动服务时显式开启**：
 
@@ -80,7 +80,7 @@ python -m pip install --no-deps --force-reinstall "$TEST_DIR"/dist/*.whl
 在仓库根目录提交实际改动。示例将插件源码和单元测试一并提交；若改了基准脚本或工作流，也将对应文件加入提交。
 
 ```bash
-git add src/infer_turbo tests/ut/infer_turbo
+git add src tests/ut/infer_turbo
 git diff --cached --stat
 git commit -s -m "feat(infer_turbo): integrate PR 19000 quantized AllReduce"
 git push -u origin feat/quant-allreduce
