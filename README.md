@@ -8,7 +8,8 @@
 
 | 插件版本 | vLLM / vLLM Ascend | 版本说明 | 下载 | 性能数据 |
 | --- | --- | --- | --- | --- |
-| **0.2.2** | 0.30.0 / 0.30.0 | 推荐安装。由独立的增量插件仓库构建。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) | [查看 S1–S9 性能报告](https://github.com/NAIE-lab/infer-turbo/blob/releases/v0.30.0/tests/performance.md) |
+| **0.2.3** | 0.30.0 / 0.30.0 | 推荐安装。新增目标模型 LM Head 在线量化，包含 INT8 AllReduce 通信量化。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.3/infer_turbo-0.2.3-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3) | — |
+| 0.2.2 | 0.30.0 / 0.30.0 | 由独立的增量插件仓库构建，包含 INT8 AllReduce 通信量化。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) | [查看 S1–S9 性能报告](https://github.com/NAIE-lab/infer-turbo/blob/releases/v0.30.0/tests/performance.md) |
 | 0.2.1 | 0.30.0 / 0.30.0 | 修复独立启动的 EngineCore 读取特性配置的问题。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) | — |
 | 0.2.0 | 0.30.0 / 0.30.0 | 早期版本，供已有部署复现或回滚。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) | — |
 
@@ -26,12 +27,12 @@ flowchart TD
 
 ### 1. 安装与核对
 
-在服务和各 worker 使用的 Python 环境中检查基线版本。从上表下载匹配的 wheel，对照发布说明中的 SHA-256，然后在每个节点安装同一份文件。以下是 Linux 上安装 0.2.2 的示例。
+在服务和各 worker 使用的 Python 环境中检查基线版本。从上表下载匹配的 wheel，对照发布说明中的 SHA-256，然后在每个节点安装同一份文件。以下是 Linux 上安装 0.2.3 的示例。
 
 ```bash
 python -m pip show vllm vllm-ascend
-sha256sum infer_turbo-0.2.2-py3-none-any.whl
-python -m pip install ./infer_turbo-0.2.2-py3-none-any.whl
+sha256sum infer_turbo-0.2.3-py3-none-any.whl
+python -m pip install ./infer_turbo-0.2.3-py3-none-any.whl
 python -m pip check
 python -m pip show infer-turbo
 ```
@@ -40,10 +41,12 @@ python -m pip show infer-turbo
 
 在特性指南中核对设备、适用场景、默认行为和启用方式。沿用已有的模型和服务启动命令，将所选特性的配置合入其中。如果部署使用 `VLLM_PLUGINS` 指定加载名单，请在服务和 worker 的已有名单中追加 `infer_turbo`。完成配置后重启相关进程。
 
-| 当前可用特性 | 适用场景 | 操作说明 |
+两项特性默认关闭，可按需启用。下表中的 JSON 配置均合入服务已有的 `--additional-config`。
+
+| 0.2.3 包含的特性 | 适用场景 | 启用方式 |
 | --- | --- | --- |
-| INT8 AllReduce 通信量化 | Atlas A2 上多卡推理中的大张量通信，默认关闭。 | [配置示例、生效日志和回滚方式](docs/features/quantized-allreduce.md) |
-| 目标模型 LM Head 在线量化 | Model Runner V2，A2/A3 使用动态 INT8，A5 使用 MXFP8，默认关闭。 | [配置、兼容范围和验证方式](docs/features/lm-head-quantization.md) |
+| INT8 AllReduce 通信量化 | Atlas A2 上的 2～8 个 rank 将符合条件的 BF16 张量转为 INT8 做 AllReduce，再返回 BF16。单次通信的默认门限为 32 MiB。 | `{"quantized_all_reduce_config":{"enable":true}}`。[配置与验证](docs/features/quantized-allreduce.md) |
+| 目标模型 LM Head 在线量化 | Model Runner V2 加载模型时，在线量化与输入词嵌入权重独立的 FP16/BF16 输出头。Atlas A2/A3 使用动态 INT8，A5 使用 MXFP8。 | 设置 `VLLM_USE_V2_MODEL_RUNNER=1`，并配置 `{"lm_head_quantization":"w8a8_dynamic"}`。[兼容范围与验证](docs/features/lm-head-quantization.md) |
 
 ### 3. 验证效果与回滚
 
