@@ -20,6 +20,17 @@ base = {"sparse_kv_offload_config": SparseKVOffloadConfig()}
 assert not AscendConfig(**base).quantized_all_reduce_config.enable
 opts = AscendConfig(**base, quantized_all_reduce_config={"enable": True}).quantized_all_reduce_config
 assert opts.enable and opts.min_numel == 16777216
+assert AscendConfig(**base).lm_head_quantization is None
+opts = AscendConfig(**base, lm_head_quantization="w8a8_dynamic", quantized_all_reduce_config={"enable": True})
+assert opts.lm_head_quantization == "w8a8_dynamic"
+assert opts.quantized_all_reduce_config.enable
+from pydantic import ValidationError
+try:
+    AscendConfig(**base, lm_head_quantization="int8")
+except ValidationError:
+    pass
+else:
+    raise AssertionError("Unexpected LM head quantization mode accepted")
 """,
             ],
             check=True,

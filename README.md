@@ -43,6 +43,7 @@ python -m pip show infer-turbo
 | 当前可用特性 | 适用场景 | 操作说明 |
 | --- | --- | --- |
 | INT8 AllReduce 通信量化 | Atlas A2 上多卡推理中的大张量通信，默认关闭。 | [配置示例、生效日志和回滚方式](docs/features/quantized-allreduce.md) |
+| 目标模型 LM Head 在线量化 | Model Runner V2，A2/A3 使用动态 INT8，A5 使用 MXFP8，默认关闭。 | [配置、兼容范围和验证方式](docs/features/lm-head-quantization.md) |
 
 ### 3. 验证效果与回滚
 
@@ -87,7 +88,7 @@ git switch --no-track -c feat/my-optimization team/main
 ```bash
 REPO=$(pwd)
 TEST_DIR=$(mktemp -d)
-python -m pip install build
+python -m pip install build pydantic
 python -m build --wheel --outdir "$TEST_DIR/dist" .
 python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install --no-deps --force-reinstall "$TEST_DIR"/dist/*.whl
