@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Add PR #19000's opt-in setting to the v0.30.0 config factory."""
+"""Extend the v0.30.0 configuration schema with infer-turbo options."""
 
 import dataclasses
+from typing import Literal
 
 from pydantic import ConfigDict, Field
 from vllm.logger import init_logger
@@ -23,9 +24,14 @@ class TurboAscendConfig(ascend_config.AscendConfig):
     quantized_all_reduce_config: QuantizedAllReduceConfig = dataclasses.field(default_factory=QuantizedAllReduceConfig)
     # Accept explicit settings from wheels prior to 0.2.0.
     infer_turbo_quant_allreduce: bool | None = None
+    lm_head_quantization: Literal["w8a8_dynamic"] | None = None
 
     def derive_and_validate(self, vllm_config):
         result = super().derive_and_validate(vllm_config)
+        if self.lm_head_quantization is not None:
+            from infer_turbo.platform import select_lm_head_worker
+
+            select_lm_head_worker(vllm_config, xlite_enabled=self.xlite_graph_config.enabled)
         options = self.quantized_all_reduce_config
         if self.infer_turbo_quant_allreduce is not None:
             if "quantized_all_reduce_config" in (vllm_config.additional_config or {}):

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Select the plugin LM head while the standard NPU worker loads the model."""
+
+from infer_turbo.ops.vocab_parallel_embedding import TurboParallelLMHead
+from vllm.model_executor.custom_op import op_registry_oot
+from vllm_ascend import utils
+from vllm_ascend.ops.vocab_parallel_embedding import AscendParallelLMHead
+from vllm_ascend.worker.worker import NPUWorker
+
+
+class TurboNPUWorker(NPUWorker):
+    def load_model(self) -> None:
+        if (self.vllm_config.additional_config or {}).get("lm_head_quantization") is None:
+            return super().load_model()
+
+        # Ascend's worker has registered its custom ops by this point.
+        name = "ParallelLMHead"
+        ascend_ops = utils.REGISTERED_ASCEND_OPS
+        current = op_registry_oot.get(name)
+        if current is not AscendParallelLMHead or ascend_ops.get(name) is not AscendParallelLMHead:
+            raise RuntimeError(f"infer_turbo expected the standard Ascend {name} registration, got {current!r}.")
+        op_registry_oot[name] = ascend_ops[name] = TurboParallelLMHead
+        try:
+            super().load_model()
+        finally:
+            op_registry_oot[name] = ascend_ops[name] = AscendParallelLMHead
