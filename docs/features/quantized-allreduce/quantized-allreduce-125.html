@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>INT8 AllReduce 专项测试 · 2026-12-07</title><style>
+*{box-sizing:border-box}body{margin:0;color:#20333c;background:#edf3f3;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1230px;margin:auto;padding:34px;background:white}h1{line-height:1.2}h2{font-size:22px;margin:30px 0 8px}
+header{border-bottom:3px solid #247773}.lead{background:#e4f3ef;padding:15px;border-left:4px solid #247773}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+td,th{padding:8px;text-align:right;border-bottom:1px solid #d9e2e4;white-space:nowrap}th{background:#eef4f4}
+td:first-child,th:first-child{text-align:left}pre{background:#f3f5f6;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+code{overflow-wrap:anywhere}a{color:#006367}@media print{main{padding:0}}</style></head><body><main>
+<header><p>2026-12-07 · 125 · 4 × Atlas 910B4 · vLLM Ascend 0.30.0</p><h1>INT8 AllReduce 的 TTFT 与 TPOT</h1>
+<p>Qwen3.6-27B W8A8，TP4，MTP5，FULL_DECODE_ONLY 图模式。A 为全新官方镜像，B 在同一容器增装 infer_turbo 0.2.0 并显式启用量化。</p></header>
+<p class="lead">正式请求中观测到 INT8 调用的场景为 S1、S2、S4、S5。未观测到 INT8 调用的场景为 S3。命中场景的实测 TTFT 收益范围为 +6.57% 至 +10.00%。两组各 10 轮，共 768 个正式请求，均通过请求、抢占、缓存和 MTP 计数校验。</p>
+<h2>五场景安装前后对照</h2><p>TTFT 和 TPOT 单位均为 ms。表内是两轮合并后的请求级算术均值，收益 = (A − B) / A，正数表示耗时降低。每项指标均先用未取整的数据计算。</p>
+<div class="scroll"><table><thead><tr><th>场景</th><th>A TTFT</th><th>B TTFT</th><th>TTFT 收益</th><th>A TPOT</th><th>B TPOT</th><th>TPOT 收益</th><th>B 正式期 INT8 次数/每 rank</th></tr></thead><tbody>
+<tr><td>S1</td><td>2,532.97</td><td>2,366.53</td><td>+6.57%</td><td>11.04</td><td>10.99</td><td>+0.42%</td><td>16,848</td></tr>
+<tr><td>S2</td><td>4,340.53</td><td>3,906.39</td><td>+10.00%</td><td>35.36</td><td>33.90</td><td>+4.15%</td><td>8,928</td></tr>
+<tr><td>S3</td><td>557.67</td><td>578.09</td><td>-3.66%</td><td>15.68</td><td>15.79</td><td>-0.74%</td><td>0</td></tr>
+<tr><td>S4</td><td>5,871.03</td><td>5,457.44</td><td>+7.04%</td><td>226.50</td><td>233.76</td><td>-3.20%</td><td>3,888</td></tr>
+<tr><td>S5</td><td>2,683.10</td><td>2,493.66</td><td>+7.06%</td><td>9.47</td><td>8.94</td><td>+5.58%</td><td>2,304</td></tr>
+</tbody></table></div>
+<p>TTFT 从发送请求到首个含 token ID 的流式事件。TPOT 为首末含 token 事件的时间差除以输出 token 数减一，排除只输出一个 token 的请求。A 先 B 后、各两轮，差值可能包含部署顺序、调度及生成长度变化。</p>
+<p>S4 的平均 TPOT 增加 3.20%。S3 两轮的正式请求均未命中 INT8，平均 TTFT 升高 3.66%。A 组先于 B 组运行，各有两轮，本次数据不足以区分未命中路径的开销与运行波动。</p>
+<h2>开关与选路</h2><p><strong>仅安装 wheel 时量化默认关闭。</strong>125 的官方镜像分别以缺省配置和显式开启配置解析了同一 TP4、图模式、MTP5 引擎，两次分别得到 False、True。实测 wheel 的 AllReduce 运算和回退分支已逐条与 vLLM Ascend PR #19000 提交 <code>d4701bb26d3faa28d0e995dcc01ef3dddfec1ec3</code> 的归档源码比较，新增的运行计数与首次命中日志不参与数值计算。正式镜像已具备运行依赖，可用以下命令核对文件哈希并安装实测包。在已有配置中合并开关，避免覆盖其他业务选项。</p><pre>sha256sum ./infer_turbo-0.2.0-py3-none-any.whl
+pip install --no-deps ./infer_turbo-0.2.0-py3-none-any.whl
+# 保留原服务参数，在现有 additional-config 中合并这个字段，重启服务和 worker
+--additional-config &#x27;{&quot;quantized_all_reduce_config&quot;:{&quot;enable&quot;:true}}&#x27;</pre>
+<p>默认门限为 16,777,216 个 BF16 元素（32 MiB），至少二维且最后一维 ≥ 64。Atlas A2 的 2～8 rank 组使用逐通道尺度和 NPU INT8 SUM。TP4 的每卡编码上限为 31。FlashComm1/SP 替代 AllReduce 时关闭此路径。每轮在预热及清缓存之后、正式请求计时前后，通过本机 RPC 获取四个 TP worker 的累计值并作差。表内显示单个 rank 的增量，四份一致。不把同一个 collective 计为四次。该计数观测 Python 调用，不计已捕获图的重复重放，本次只捕获 decode 图。小载荷可保持 BF16。</p>
+<p>服务就绪后从四个实际 TP worker 读取的通信器类均为 <code>infer_turbo.distributed.device_communicators.npu_communicator.TurboNPUCommunicator</code>，四个 rank 的开关均已开启。首次实际选路的日志共 4 行。下表的 MTP 计数独立于 INT8 计数。</p>
+<p>调试版在 EngineCore 子进程的配置校验阶段退出。最终 wheel 在平台发现阶段先注册配置，设备平台仍由官方 Ascend 插件提供。修复后核验了原版的十轮有效记录，再从 B 组继续。另一次排查发现 GroupCoordinatorPatch 直接构造上游通信器，四个 rank 的探针均显示未启用。该调试版记录单独归档并排除。最终版本接入 worker 的直接构造路径，从 S5 第一轮重新执行全部 B 组测试。</p>
+<h2>逐轮时延与命中</h2><div class="scroll"><table><thead><tr><th>场景</th><th>组</th><th>轮</th><th>TTFT 样本</th><th>TPOT 样本</th><th>TTFT 均值</th><th>TTFT P95</th><th>TPOT 均值</th><th>TPOT P95</th><th>INT8/每 rank</th><th>抢占</th></tr></thead><tbody>
+<tr><td>S1</td><td>A</td><td>1</td><td>64</td><td>64</td><td>2563.28</td><td>8571.64</td><td>11.06</td><td>12.12</td><td>0</td><td>0</td></tr>
+<tr><td>S1</td><td>A</td><td>2</td><td>64</td><td>64</td><td>2502.65</td><td>8555.26</td><td>11.01</td><td>12.72</td><td>0</td><td>0</td></tr>
+<tr><td>S1</td><td>B</td><td>1</td><td>64</td><td>64</td><td>2406.19</td><td>7914.08</td><td>10.95</td><td>12.27</td><td>8352</td><td>0</td></tr>
+<tr><td>S1</td><td>B</td><td>2</td><td>64</td><td>64</td><td>2326.88</td><td>7905.89</td><td>11.03</td><td>11.73</td><td>8496</td><td>0</td></tr>
+<tr><td>S2</td><td>A</td><td>1</td><td>32</td><td>32</td><td>4371.34</td><td>10677.78</td><td>35.34</td><td>53.41</td><td>0</td><td>0</td></tr>
+<tr><td>S2</td><td>A</td><td>2</td><td>32</td><td>32</td><td>4309.72</td><td>9819.12</td><td>35.38</td><td>61.93</td><td>0</td><td>0</td></tr>
+<tr><td>S2</td><td>B</td><td>1</td><td>32</td><td>32</td><td>4065.85</td><td>9874.11</td><td>33.25</td><td>42.65</td><td>4464</td><td>0</td></tr>
+<tr><td>S2</td><td>B</td><td>2</td><td>32</td><td>32</td><td>3746.93</td><td>9869.54</td><td>34.54</td><td>53.10</td><td>4464</td><td>0</td></tr>
+<tr><td>S3</td><td>A</td><td>1</td><td>64</td><td>64</td><td>554.88</td><td>816.82</td><td>15.58</td><td>19.37</td><td>0</td><td>0</td></tr>
+<tr><td>S3</td><td>A</td><td>2</td><td>64</td><td>64</td><td>560.46</td><td>821.39</td><td>15.78</td><td>19.95</td><td>0</td><td>0</td></tr>
+<tr><td>S3</td><td>B</td><td>1</td><td>64</td><td>64</td><td>565.59</td><td>815.89</td><td>15.82</td><td>19.80</td><td>0</td><td>0</td></tr>
+<tr><td>S3</td><td>B</td><td>2</td><td>64</td><td>64</td><td>590.60</td><td>861.57</td><td>15.77</td><td>19.44</td><td>0</td><td>0</td></tr>
+<tr><td>S4</td><td>A</td><td>1</td><td>24</td><td>24</td><td>5785.01</td><td>12879.36</td><td>229.14</td><td>937.19</td><td>0</td><td>0</td></tr>
+<tr><td>S4</td><td>A</td><td>2</td><td>24</td><td>24</td><td>5957.06</td><td>12874.61</td><td>223.87</td><td>960.44</td><td>0</td><td>0</td></tr>
+<tr><td>S4</td><td>B</td><td>1</td><td>24</td><td>24</td><td>5356.47</td><td>11941.20</td><td>209.13</td><td>879.96</td><td>1872</td><td>0</td></tr>
+<tr><td>S4</td><td>B</td><td>2</td><td>24</td><td>24</td><td>5558.40</td><td>11934.09</td><td>258.38</td><td>896.55</td><td>2016</td><td>0</td></tr>
+<tr><td>S5</td><td>A</td><td>1</td><td>8</td><td>8</td><td>2682.65</td><td>2698.22</td><td>9.32</td><td>11.02</td><td>0</td><td>0</td></tr>
+<tr><td>S5</td><td>A</td><td>2</td><td>8</td><td>8</td><td>2683.55</td><td>2691.90</td><td>9.61</td><td>10.89</td><td>0</td><td>0</td></tr>
+<tr><td>S5</td><td>B</td><td>1</td><td>8</td><td>8</td><td>2490.17</td><td>2498.60</td><td>8.93</td><td>10.33</td><td>1152</td><td>0</td></tr>
+<tr><td>S5</td><td>B</td><td>2</td><td>8</td><td>8</td><td>2497.16</td><td>2502.75</td><td>8.95</td><td>10.34</td><td>1152</td><td>0</td></tr>
+</tbody></table></div>
+<h2>输出与 MTP 核对</h2><div class="scroll"><table><thead><tr><th>场景</th><th>配对请求</th><th>整段输出一致</th><th>A 输出 token</th><th>B 输出 token</th><th>A MTP 接受/提议</th><th>B MTP 接受/提议</th></tr></thead><tbody>
+<tr><td>S1</td><td>128</td><td>0</td><td>1048576</td><td>1048576</td><td>864,441 / 921,635</td><td>864,558 / 920,970</td></tr>
+<tr><td>S2</td><td>64</td><td>2</td><td>19200</td><td>19200</td><td>14,427 / 24,305</td><td>14,581 / 23,555</td></tr>
+<tr><td>S3</td><td>128</td><td>12</td><td>50561</td><td>50646</td><td>40,212 / 52,520</td><td>40,256 / 52,845</td></tr>
+<tr><td>S4</td><td>48</td><td>25</td><td>5140</td><td>5109</td><td>3,753 / 7,295</td><td>3,686 / 7,375</td></tr>
+<tr><td>S5</td><td>16</td><td>0</td><td>4800</td><td>4800</td><td>3,582 / 6,085</td><td>3,656 / 5,830</td></tr>
+</tbody></table></div><p>服务退出后，额外使用同一 wheel 在四张卡上执行 80 MiB HCCL 数值回归。同号极值求和与 BF16 参考逐元素相等，单独微基准均值为 BF16 2.604 ms、INT8 2.128 ms。该计时含测试缓冲区拷贝，未计入服务 TTFT/TPOT。</p>
+<p>整段输出一致性按请求 ID、轮次和完整 token ID 序列的 SHA-256 比对。本轮测量时延和通信命中，未进行任务准确率评分。S3/S4 允许自然结束，输出长度变化会影响 TPOT。</p>
+<h2>测试条件与步骤</h2><div class="scroll"><table><thead><tr><th>场景</th><th>输入 / 输出或任务</th><th>并发</th><th>每轮请求</th></tr></thead><tbody>
+<tr><td>S1</td><td>8K / 8K</td><td>8</td><td>64</td></tr>
+<tr><td>S2</td><td>20K / 300</td><td>4</td><td>32</td></tr>
+<tr><td>S3</td><td>GSM8K，自然 EOS</td><td>8</td><td>64</td></tr>
+<tr><td>S4</td><td>LongBench，自然 EOS</td><td>8</td><td>24</td></tr>
+<tr><td>S5</td><td>20K / 300</td><td>1</td><td>8</td></tr>
+</tbody></table></div>
+<p>权重目录 <code>/model</code>。seed 42，温度 0，固定请求顺序、场景预热、每轮清理前缀缓存。两组均保留前缀缓存和 MTP5。物理卡 0–3，CPU 0–47。镜像 ID <code>sha256:74224d25260decde6abdd26c6ebc383faadbaf792115631bdbe966793742c4db</code>。版本 <code>{&#x27;vllm&#x27;: &#x27;0.30.0+empty&#x27;, &#x27;vllm-ascend&#x27;: &#x27;0.30.0&#x27;, &#x27;torch&#x27;: &#x27;2.10.0+cpu&#x27;, &#x27;torch-npu&#x27;: &#x27;2.10.0.post7&#x27;}</code>。</p>
+<p>本报告记录 0.2.0 测试 wheel 的实测结果。测试套件和计数探针未随报告提供。下方命令保留了当时的运行参数，复测前需准备相应的模型、请求集和探针。</p>
+<p>每组按 S5、S2、S3、S4、S1 顺序测量，每场景两轮。关闭 A 服务后增装插件并显式开启量化，以相同的模型和服务参数启动 B。下方命令中的 turbo_probe 为本次采集每个 rank 计数的测试探针。</p>
+<details><summary>本次 B 组完整启动命令</summary><pre>vllm serve /model --served-model-name qwen36 --host 127.0.0.1 --port 29861 --tensor-parallel-size 4 --dtype bfloat16 --quantization ascend --worker-extension-cls turbo_probe.TurboProbe --max-model-len 75808 --max-num-seqs 8 --max-num-batched-tokens 32768 --gpu-memory-utilization 0.9 --enable-prefix-caching --mamba-cache-mode align --enable-chunked-prefill --language-model-only --enable-prompt-tokens-details --trust-remote-code --speculative-config &#x27;{&quot;method&quot;:&quot;mtp&quot;,&quot;num_speculative_tokens&quot;:5}&#x27; --compilation-config &#x27;{&quot;cudagraph_mode&quot;:&quot;FULL_DECODE_ONLY&quot;,&quot;cudagraph_capture_sizes&quot;:[1,2,4,8,12,16,20,24,28,32,36,40,44,48]}&#x27; --additional-config &#x27;{&quot;quantized_all_reduce_config&quot;:{&quot;enable&quot;:true}}&#x27;</pre></details>
+<p>本次实测 wheel 的 SHA-256 为 <code>a1d88ad0a2ef141b11d8ea42bae4ad0f87896ad7b067f1eaf98c706bbed63b6f</code>。逐轮统计随本报告提供。</p>
+
+<p><a href="quantized-allreduce-125-rounds.csv">20 轮原始统计</a> · <a href="../quantized-allreduce.md">通信量化使用说明</a> · <a href="https://github.com/vllm-project/vllm-ascend/pull/19000">PR #19000</a></p></main></body></html>
