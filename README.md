@@ -48,6 +48,23 @@ python -m pip show infer-turbo
 | INT8 AllReduce 通信量化 | Atlas A2 上的 2～8 个 rank 将符合条件的 BF16 张量转为 INT8 做 AllReduce，再返回 BF16。单次通信的默认门限为 32 MiB。 | `{"quantized_all_reduce_config":{"enable":true}}`。[配置与验证](docs/features/quantized-allreduce.md) |
 | 目标模型 LM Head 在线量化 | Model Runner V2 加载模型时，在线量化与输入词嵌入权重独立的 FP16/BF16 输出头。Atlas A2/A3 使用动态 INT8，A5 使用 MXFP8。 | 设置 `VLLM_USE_V2_MODEL_RUNNER=1`，并配置 `{"lm_head_quantization":"w8a8_dynamic"}`。[兼容范围与验证](docs/features/lm-head-quantization.md) |
 
+#### 从源码启用 Qwen ADN 和 MegaGDN
+
+上方已发布的 0.2.3 wheel 只包含前两项特性。以下三项来自 [PR #7](https://github.com/NAIE-lab/infer-turbo/pull/7) 的回移。请从包含回移提交的源码根目录构建，并在服务及所有 worker 上安装同一个 wheel。回移沿用 0.2.3 版本号，同版本覆盖安装时需要 `--force-reinstall`。
+
+```bash
+python -m pip wheel --no-deps -w dist .
+python -m pip install --force-reinstall --no-deps ./dist/infer_turbo-0.2.3-py3-none-any.whl
+```
+
+| 源码新增特性 | 启用方式 | 使用指南 |
+| --- | --- | --- |
+| ADN W8A8 量化矩阵乘 | `export INFER_TURBO_ENABLE_ADN_QBMM=1` | [依赖与适用范围](docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) |
+| ADN QKV Norm 与 MRoPE 融合 | `export INFER_TURBO_ENABLE_ADN_MROPE=1` | [输入条件与回退](docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) |
+| 分页 MegaGDN | `export INFER_TURBO_ENABLE_MEGA_GDN=1` | [安装 xllm_ops 与配置缓存](docs/features/mega-gdn.md) |
+
+三个开关独立且默认关闭，只有值为 `1` 时才尝试启用。将对应变量设为 `0` 或取消设置即可关闭。修改后重启服务及所有 worker，切换 MegaGDN 时重建缓存。[回移验证报告](tests/reports/qwen-adn-megagdn.md)
+
 ### 3. 验证效果与回滚
 
 1. 用 `python -m pip show infer-turbo` 确认每个运行环境安装了预期版本。发送能覆盖目标场景的请求，按特性指南列出的运行信号确认优化路径确实执行。
