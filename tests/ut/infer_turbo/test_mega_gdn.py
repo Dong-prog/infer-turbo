@@ -7,7 +7,7 @@ from unittest.mock import Mock, call, patch
 import torch
 
 from infer_turbo.ops.mega_gdn import (
-    _forward, _mega_gdn, _prefill_workspace_bytes, _prepare_device, _reserve_workspace, _warmup_builder, _workspace_limits,
+    _forward, _mega_gdn, _prepare_device, _reserve_workspace, _warmup_builder,
     install_mega_gdn, run_paged_gdn,
 )
 
@@ -21,11 +21,9 @@ class TestMegaGDN(unittest.TestCase):
         self.state = (None, conv, None, None, ssm, None)
         self.ops = Mock()
         self.config = NS(
-            scheduler_config=NS(max_num_batched_tokens=8192, max_num_seqs=100),
-            compilation_config=NS(max_cudagraph_capture_size=512, static_forward_context={}),
-            speculative_config=NS(num_speculative_tokens=7),
-            parallel_config=NS(tensor_parallel_size=2, data_parallel_size=1,
-                               prefill_context_parallel_size=1, decode_context_parallel_size=1),
+            scheduler_config=NS(max_num_batched_tokens=8192),
+            compilation_config=NS(static_forward_context={}),
+            parallel_config=NS(prefill_context_parallel_size=1, decode_context_parallel_size=1),
             kv_transfer_config=None,
         )
         self.addCleanup(_reserve_workspace.cache_clear)
@@ -93,10 +91,13 @@ class TestMegaGDN(unittest.TestCase):
             self.assertEqual(method.call_args.args[0].data_ptr(), buffers[0].data_ptr())
             self.assertEqual(method.call_args.kwargs["out"].data_ptr(), buffers[-1].data_ptr())
 
-    def test_workspace_covers_one_streaming_tile(self):
-        self.assertEqual(_prefill_workspace_bytes(32768, 8, 8, 2560, 12), 160 << 20)
-        self.assertEqual(_prefill_workspace_bytes(32768, 1, 8, 2560, 12), 160 << 20)
-        self.assertGreater(_prefill_workspace_bytes(32768, 8, 8, 10240, 48), 160 << 20)
+    def test_warmup_requires_only_public_prepare_device(self):
+        device = torch.device("privateuseone:0")
+        ops = NS(prepare_device=Mock())
+        with patch.dict(sys.modules, {"xllm_ops": ops}):
+            _prepare_device(device, 2560, 12, 32768)
+            _prepare_device(device, 2560, 12, 8192)
+        ops.prepare_device.assert_called_once_with(device, conv_dim=2560, nv=12)
 
     def test_long_prefill_preserves_whole_sequences_and_page_order(self):
         starts = (0, 129, 8192, 28672, 28673, 28801)
@@ -158,7 +159,7 @@ class TestMegaGDN(unittest.TestCase):
             self.assertEqual(dest[-1].tolist(), [0, 0])
 
     def test_profile_and_incompatible_cache_layout(self):
-        ctx = NS(attn_metadata=None, no_compile_layers={"layer": NS(_mega_gdn_workspace_limits=(512, 8192))})
+        ctx = NS(attn_metadata=None, no_compile_layers={"layer": NS(_mega_gdn_prefill_rows=8192)})
         mods = {"xllm_ops": self.ops, "vllm.forward_context": NS(get_forward_context=lambda: ctx),
                 "vllm.logger": NS(logger=Mock()),
                 "vllm_ascend.ops.gdn": NS(_get_packed_conv_weights=lambda layer: None)}
@@ -192,16 +193,14 @@ class TestMegaGDN(unittest.TestCase):
                 _mega_gdn(qkv, z, gate, gate, torch.empty_like(z), "layer")
                 self.assertIs(self.ops.mega_gdn_paged_decode.call_args.args[8], ssm)
 
-    def test_builder_and_profile_share_actual_shape_and_capacity(self):
+    def test_builder_and_profile_share_device_preparation(self):
         class Builder:
             def __init__(self, spec, names, config, device):
                 self.spec = spec
 
         device = torch.device("privateuseone:0")
         spec = NS(shapes=((10, 10240), (48, 128, 128)))
-        limits = _workspace_limits(self.config)
-        self.assertEqual(limits, (800, 8192, 100, 10))
-        layer = NS(_mega_gdn_workspace_limits=limits, key_dim=4096, value_dim=12288,
+        layer = NS(_mega_gdn_prefill_rows=8192, key_dim=4096, value_dim=12288,
                    tp_size=2, num_v_heads=96)
         self.config.compilation_config.static_forward_context["layer"] = layer
         mods = {"xllm_ops": self.ops, "vllm.forward_context": NS(get_forward_context=lambda: ctx),
@@ -214,8 +213,6 @@ class TestMegaGDN(unittest.TestCase):
             self.assertIs(builder(spec, ["layer"], self.config, device).spec, spec)
             builder(NS(), ["layer"], self.config, device)
             self.ops.prepare_device.assert_called_once_with(device, conv_dim=10240, nv=48)
-            self.ops.gdn._get_decode_scratch.assert_called_once_with(device, 800, 10240, 48)
-            self.ops.gdn._get_prefill_ws.assert_called_once_with(device, _prefill_workspace_bytes(8192, 100, 10, 10240, 48))
             builder(NS(), [], self.config, device)
             self.ops.prepare_device.assert_called_with(device)
 
@@ -225,22 +222,29 @@ class TestMegaGDN(unittest.TestCase):
         with patch.dict(sys.modules, {"xllm_ops": self.ops}):
             self.ops.prepare_device.side_effect = [RuntimeError("OOM"), None, None, None]
             with self.assertRaisesRegex(RuntimeError, "OOM"):
-                _prepare_device(device, 2560, 12, (128, 1024, 8, 8))
+                _prepare_device(device, 2560, 12, 1024)
             for dev, heads in [(device, 12), (device, 12), (device, 8), (other, 8)]:
-                _prepare_device(dev, 2560, heads, (128, 1024, 8, 8))
+                _prepare_device(dev, 2560, heads, 1024)
             for dev in [torch.device("cpu"), torch.device("meta")]:
-                _prepare_device(dev, 2560, 8, (128, 1024, 8, 8))
+                _prepare_device(dev, 2560, 8, 1024)
         self.assertEqual(self.ops.prepare_device.call_args_list, [
             call(device, conv_dim=2560, nv=12), call(device, conv_dim=2560, nv=12),
             call(device, conv_dim=2560, nv=8), call(other, conv_dim=2560, nv=8)])
-        self.ops.gdn._get_prefill_ws.assert_called_with(other, 160 << 20)
 
-    def test_decode_capacity_covers_capture_and_dp_padding(self):
-        self.config.speculative_config = None
-        self.config.compilation_config.max_cudagraph_capture_size = 513
-        self.assertEqual(_workspace_limits(self.config), (514, 8192, 100, 3))
-        self.config.parallel_config.data_parallel_size = 2
-        self.assertEqual(_workspace_limits(self.config), (8192, 8192, 100, 3))
+    def test_packing_buffers_still_follow_scheduler_capacity(self):
+        device = Mock(type="npu", index=0)
+        stream = object()
+        npu = NS(current_stream=Mock(return_value=stream))
+        with (
+            patch.dict(sys.modules, {"xllm_ops": self.ops}),
+            patch.object(torch, "npu", npu, create=True),
+            patch("infer_turbo.ops.mega_gdn._prefill_buffers") as buffers,
+        ):
+            _prepare_device(device, 2560, 12, 32768)
+            _prepare_device(device, 2560, 12, 8192)
+        self.ops.prepare_device.assert_called_once_with(device, conv_dim=2560, nv=12)
+        self.assertEqual(buffers.call_args_list, [
+            call(device, stream, 32768, 2560, 12), call(device, stream, 8192, 2560, 12)])
 
     def test_worker_installs_once_and_validates_layer(self):
         class Layer:
@@ -275,7 +279,9 @@ class TestMegaGDN(unittest.TestCase):
             self.assertIs(Backend.get_builder_cls(), _warmup_builder(object))
             for dtype in (torch.bfloat16, torch.float32):
                 layer_config.ssm_dtype = dtype
-                self.assertIs(Layer(layer_config, config).forward.__func__, _forward)
+                layer = Layer(layer_config, config)
+                self.assertIs(layer.forward.__func__, _forward)
+                self.assertEqual(layer._mega_gdn_prefill_rows, 8192)
             layer_config.ssm_dtype = torch.float16
             with self.assertRaisesRegex(ValueError, "SSM cache"):
                 Layer(layer_config, config)
