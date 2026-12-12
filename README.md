@@ -44,6 +44,11 @@ python -m pip show infer-turbo
 | --- | --- | --- |
 | INT8 AllReduce 通信量化 | Atlas A2 上多卡推理中的大张量通信，默认关闭。 | [配置示例、生效日志和回滚方式](docs/features/quantized-allreduce.md) |
 | 目标模型 LM Head 在线量化 | Model Runner V2，A2/A3 使用动态 INT8，A5 使用 MXFP8，默认关闭。 | [配置、兼容范围和验证方式](docs/features/lm-head-quantization.md) |
+| ADN W8A8 量化矩阵乘 | 安装提供 `adn_qbmm_qwen` 的 ADN 扩展后自动接入 Ascend 动态量化线性层。 | [输入、依赖和回退](docs/features/qwen-adn.md) |
+| ADN QKV Norm 与 MRoPE 融合 | Qwen 多模态 RoPE，连续 BF16 输入、1～72 行、非编译路径。 | [算子选择条件](docs/features/qwen-adn.md) |
+| MegaGDN | A2/A3 上的 Qwen 预填充、解码和推测验证，默认关闭。 | [安装 xllm_ops 并开启 MegaGDN](docs/features/mega-gdn.md) |
+
+使用包含上述三项优化的源码构建插件。[查看验证报告及测试范围](tests/reports/qwen-adn-megagdn.md)
 
 ### 3. 验证效果与回滚
 
