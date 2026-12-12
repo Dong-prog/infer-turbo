@@ -10,7 +10,7 @@
 | [LM Head 在线量化](../docs/features/lm-head-quantization.md) | 独立进程配置校验，模拟设备接口验证分块量化、预量化权重选择、INT8 和 MXFP8 转换及重复加载 | 下方 0.2.2 测试同时启用多项优化，无法据此分离 LM Head 的收益 |
 | [ADN W8A8 矩阵乘](../docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) | 模拟普通和预量化输入，核对量化参数、bias 与输出类型 | 仍需使用原生扩展验证精度和吞吐 |
 | [ADN QKV Norm 与 MRoPE 融合](../docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) | 模拟 1、72、73 行输入，覆盖非连续张量、编译路径和回退 | 仍需使用原生扩展验证精度和吞吐 |
-| [分页 MegaGDN](../docs/features/mega-gdn.md) | 设备端对照 PyTorch，验证 BF16/FP32 状态、离散页、槽位填充和变长推测解码 | [独立包 S1～S5、S2 工作区复测与输出差异](reports/qwen-adn-megagdn.md#megagdn-实机性能) |
+| [分页 MegaGDN](../docs/features/mega-gdn.md) | 设备端对照 PyTorch，验证 BF16/FP32 状态、离散页、槽位填充和变长推测解码 | [公开预热接口 S2 复测](reports/megagdn-s2-warmup.md) · [独立包 S1～S5、工作区优化与输出差异](reports/qwen-adn-megagdn.md#megagdn-实机性能) |
 
 两个 ADN 算子和 MegaGDN 默认关闭。注册测试交叉覆盖 8 种开关组合和 4 种 ADN 接口可用情况。见[本分支的完整插件测试及复现命令](reports/qwen-adn-megagdn.md#完整插件验证)。
 
