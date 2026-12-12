@@ -1,10 +1,28 @@
 # vLLM Ascend v0.30.0 推理性能记录
 
+## 五项特性验证汇总
+
+2026-12-12 在 125 环境（Ascend 910B4、Python 3.12、vLLM 和 vLLM Ascend 0.30.0）分别验证了 [PR #7](https://github.com/NAIE-lab/infer-turbo/pull/7) 和[回移 PR #8](https://github.com/NAIE-lab/infer-turbo/pull/8) 的源码构建包。每个包均通过 35 项插件单测、1 项独立进程配置测试和 1 项 MegaGDN 设备测试。这两次验证均使用对应 PR 的源码构建包，复测时请按提交选择源码，避免误用此前发布的同版本 wheel。
+
+| 特性 | 完整插件验证范围 | 性能和精度依据 |
+| --- | --- | --- |
+| [INT8 AllReduce](../docs/features/quantized-allreduce.md) | 配置注册、默认值、量化条件和回退 | [0.2.0 四卡专项测试](../docs/features/quantized-allreduce.md#性能验证)记录 TTFT、TPOT 和各场景的 INT8 调用次数 |
+| [LM Head 在线量化](../docs/features/lm-head-quantization.md) | 独立进程配置校验，模拟设备接口验证分块量化、预量化权重选择、INT8 和 MXFP8 转换及重复加载 | 下方 0.2.2 测试同时启用多项优化，无法据此分离 LM Head 的收益 |
+| [ADN W8A8 矩阵乘](../docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) | 模拟普通和预量化输入，核对量化参数、bias 与输出类型 | 仍需使用原生扩展验证精度和吞吐 |
+| [ADN QKV Norm 与 MRoPE 融合](../docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) | 模拟 1、72、73 行输入，覆盖非连续张量、编译路径和回退 | 仍需使用原生扩展验证精度和吞吐 |
+| [分页 MegaGDN](../docs/features/mega-gdn.md) | 设备端对照 PyTorch，验证 BF16/FP32 状态、离散页、槽位填充和变长推测解码 | [独立包 S1～S5、S2 工作区复测与输出差异](reports/qwen-adn-megagdn.md#megagdn-实机性能) |
+
+两个 ADN 算子和 MegaGDN 默认关闭。注册测试交叉覆盖 8 种开关组合和 4 种 ADN 接口可用情况。见[本分支的完整插件测试及复现命令](reports/qwen-adn-megagdn.md#完整插件验证)。
+
+### 如何比较历史数据
+
+各次测试使用的包和负载不同。例如 AllReduce 专项的 S1 为 8K 输入、8K 输出，下面组合测试的 S1 为 8K 输入、2K 输出。请按各报告的负载和基线解读，不要按场景编号直接比较或相加收益。**专项报告的正值表示时延下降，下表的负值表示时延下降。**
+
 ## 2026/12/7 · infer-turbo 0.2.2
 
 | 验证日期 | infer-turbo 版本 | 对比基线 | 本次验证的优化特性 | 对应的 vLLM / vLLM Ascend 版本 | 服务脚本配置 |
 | --- | --- | --- | --- | --- | --- |
-| 2026/12/7 | 0.2.2 | vLLM Ascend v0.30.0 / Dspark K8 | static kernel、[all reduce 通信量化](../docs/features/quantized-allreduce.md)、lm head 量化 | vLLM 0.30.0 / vLLM Ascend 0.30.0 | [0.2.2-20261207.sh](service-configs/0.2.2-20261207.sh) |
+| 2026/12/7 | 0.2.2 | vLLM Ascend v0.30.0 / Dspark K8 | static kernel、[all reduce 通信量化](../docs/features/quantized-allreduce.md)、lm head 量化 | vLLM 0.30.0 / vLLM Ascend 0.30.0 | 原启动脚本为空，未留存具体参数 |
 
 TTFT 为首个 token 的延迟，TPOT 为每个输出 token 的耗时，单位均为秒。对比列按 `（优化后耗时 − 基线耗时）/ 基线耗时 × 100%` 计算。对比列中，绿色负值表示延迟下降（性能提升），红色正值表示延迟上升（性能劣化）。
 
