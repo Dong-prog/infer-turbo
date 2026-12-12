@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from itertools import product
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -10,8 +11,36 @@ from infer_turbo.patch.worker.patch_qwen3_5 import make_adn_forward
 from infer_turbo.qwen_ops import register_worker_ops
 
 
+FLAGS = (
+    "INFER_TURBO_ENABLE_ADN_QBMM",
+    "INFER_TURBO_ENABLE_ADN_MROPE",
+    "INFER_TURBO_ENABLE_MEGA_GDN",
+)
+
+
 class TestQwenOps(unittest.TestCase):
-    @patch.dict(os.environ, INFER_TURBO_ENABLE_MEGA_GDN="1")
+    @patch.dict(os.environ)
+    def test_worker_unmodified_by_default_and_non_enabling_values(self):
+        original = Mock()
+        utils = SimpleNamespace(adapt_patch=original)
+        modules = {"vllm_ascend": SimpleNamespace(utils=utils), "adn_custom_ops": Mock()}
+        with patch.dict(sys.modules, modules):
+            for value in (None, "", "0", "true", "2"):
+                with self.subTest(value=value):
+                    for key in FLAGS:
+                        if value is None:
+                            os.environ.pop(key, None)
+                        else:
+                            os.environ[key] = value
+                    register_worker_ops()
+                    self.assertIs(utils.adapt_patch, original)
+
+    @patch.dict(
+        os.environ,
+        INFER_TURBO_ENABLE_MEGA_GDN="1",
+        INFER_TURBO_ENABLE_ADN_QBMM="0",
+        INFER_TURBO_ENABLE_ADN_MROPE="1",
+    )
     def test_mega_gdn_with_optional_adn_on_loaded_worker(self):
         worker = "vllm_ascend.patch.worker"
         for has_adn in (False, True):
@@ -36,15 +65,19 @@ class TestQwenOps(unittest.TestCase):
                     install.assert_called_once_with(qwen)
                     self.assertEqual(qwen.Qwen3NextAttention.forward is not original, has_adn)
 
-    @patch.dict(os.environ, INFER_TURBO_ENABLE_MEGA_GDN="0")
+    @patch.dict(os.environ)
     def test_worker_registration_and_independent_optional_imports(self):
         original = Mock()
         ascend = SimpleNamespace(utils=SimpleNamespace())
         worker_name = "vllm_ascend.patch.worker"
         qwen_name = worker_name + ".patch_qwen3_5"
         linear_name = "vllm_ascend.quantization.methods.w8a8.w8a8_dynamic"
-        for has_qbmm, has_rope in [(False, False), (True, False), (False, True), (True, True)]:
-            with self.subTest(has_qbmm=has_qbmm, has_rope=has_rope):
+        for flags, symbols in product(product((0, 1), repeat=3), product((False, True), repeat=2)):
+            with self.subTest(flags=flags, symbols=symbols):
+                os.environ.update(zip(FLAGS, map(str, flags)))
+                qbmm, mrope, mega_gdn = flags
+                has_qbmm, has_rope = symbols
+                install = Mock()
                 ops = ModuleType("adn_custom_ops")
                 if has_qbmm:
                     ops.adn_qbmm_qwen = Mock()
@@ -59,6 +92,7 @@ class TestQwenOps(unittest.TestCase):
                 )
                 stubs = {
                     "adn_custom_ops": ops,
+                    "infer_turbo.ops.mega_gdn": SimpleNamespace(install_mega_gdn=install),
                     "vllm_ascend": ascend,
                     linear_name: SimpleNamespace(AscendW8A8DynamicLinearMethod=linear_cls),
                     "vllm_ascend.quantization.prepared_linear_input": SimpleNamespace(PreparedLinearInput=tuple),
@@ -66,6 +100,9 @@ class TestQwenOps(unittest.TestCase):
                 }
                 original.reset_mock()
                 with patch.dict(sys.modules, stubs):
+                    sys.modules.pop(worker_name, None)
+                    sys.modules.pop(qwen_name, None)
+
                     def adapt_patch(is_global_patch=False):
                         original(is_global_patch)
                         if not is_global_patch:
@@ -77,11 +114,16 @@ class TestQwenOps(unittest.TestCase):
                     register_worker_ops()
                     self.assertIs(ascend.utils.adapt_patch, wrapped)
                     wrapped(True)
+                    install.assert_not_called()
                     self.assertIs(linear_cls.apply, old_apply)
                     self.assertIs(attention_cls.forward, old_forward)
                     wrapped()
-                    self.assertEqual(linear_cls.apply is not old_apply, has_qbmm)
-                    self.assertEqual(attention_cls.forward is not old_forward, has_rope)
+                    self.assertEqual(linear_cls.apply is not old_apply, bool(qbmm and has_qbmm))
+                    self.assertEqual(attention_cls.forward is not old_forward, bool(mrope and has_rope))
+                    if mega_gdn:
+                        install.assert_called_once_with(qwen)
+                    else:
+                        install.assert_not_called()
                     self.assertEqual(original.call_count, 2)
 
     def test_linear_arguments_and_prepared_input(self):

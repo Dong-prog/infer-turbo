@@ -27,7 +27,15 @@ python -c 'import xllm_ops; xllm_ops.initialize()'
 
 ## 运行与核对
 
-启动服务前设置 `export INFER_TURBO_ENABLE_MEGA_GDN=1`。如果设置了 `VLLM_PLUGINS`，在名单中加入 `infer_turbo`。使用 BF16 模型和卷积缓存。要节省 SSM 显存，显式指定 `--mamba-ssm-cache-dtype bfloat16` 并重启 worker。Qwen3.5 的 `auto` 会读取模型的 `mamba_ssm_dtype`，部分权重指定 FP32。每个 SSM 状态元素从 4 字节降至 2 字节。需要复用 FP32 配置时可指定 `--mamba-ssm-cache-dtype float32`。输入和输出投影沿用 Ascend 实现。
+完整插件中的 MegaGDN 和两个 [ADN 算子](qwen-adn.md) 均默认关闭，只有对应变量的值为 `1` 时才尝试启用。若只启用 MegaGDN，启动前为服务和所有 worker 设置以下环境变量。
+
+```bash
+export INFER_TURBO_ENABLE_MEGA_GDN=1
+export INFER_TURBO_ENABLE_ADN_QBMM=0
+export INFER_TURBO_ENABLE_ADN_MROPE=0
+```
+
+如果设置了 `VLLM_PLUGINS`，在名单中加入 `infer_turbo`。使用 BF16 模型和卷积缓存。要节省 SSM 显存，显式指定 `--mamba-ssm-cache-dtype bfloat16` 并重启 worker。Qwen3.5 的 `auto` 会读取模型的 `mamba_ssm_dtype`，部分权重指定 FP32。每个 SSM 状态元素从 4 字节降至 2 字节。需要复用 FP32 配置时可指定 `--mamba-ssm-cache-dtype float32`。输入和输出投影沿用 Ascend 实现。
 
 worker 在显存 profiling 时按本 rank 的卷积宽度、V 头数和调度上限预留 xllm_ops 持久工作区，使 vLLM 在计算 KV 缓存容量时计入这部分显存。metadata builder 使用同一套预热逻辑，相同设备、形状和容量复用已分配的缓冲。较大的 batch 或图捕获配置可能增加启动显存，使可分配的 KV 块数下降。A2/A3 上，框架将完整序列按输入顺序分组，多序列组最多包含 8192 个 token。更长的单序列交给算子按 8192 个 token 的窗口流式处理。各层复用同一批次的分组偏移。工作区大小取决于窗口、请求数和本地头数。每个执行流在各 GDN 层之间复用打包输入和输出缓冲。混合批的推测请求排列在前时，框架按 token 范围切片，交错排列时按索引分组。验证区和 prefill 区依次使用持久缓冲，避免少量验证 token 的视图延长整批投影或输出存储的生命周期。
 
@@ -35,6 +43,6 @@ worker 在显存 profiling 时按本 rank 的卷积宽度、V 头数和调度上
 - **缓存配置**　PCP 和 DCP 均为 1，关闭 KV transfer。槽位 0 是空页。改变开关后重启 worker 并重新建立缓存，确保整个请求使用相同的状态布局。
 - **生效信号**　发送包含 prefill 和后续 decode 的请求，检查 worker 日志 `infer-turbo MegaGDN active (xllm_ops paged KV)`。日志中的 `SSM cache dtype=torch.bfloat16` 表示算子收到了 BF16 状态缓存。在执行模型的同一进程中，`xllm_ops.get_stats()` 分别统计 `paged_prefill` 和 `paged_decode` 的 Python 调用次数，图重放不会增加计数。
 - **设备验证**　在装好两个 wheel 的 A2/A3 环境从插件仓根目录运行 `python tests/ut/ascend/test_mega_gdn_paged.py`，对照 PyTorch 递推结果检查门控输出、跨阶段状态、离散页和槽位 padding。
-- **关闭**　取消设置 `INFER_TURBO_ENABLE_MEGA_GDN` 并重启服务。此开关默认关闭。
+- **关闭**　执行 `export INFER_TURBO_ENABLE_MEGA_GDN=0` 或取消设置该变量，重启服务和所有 worker 并重建缓存。
 
 [查看工作区、性能和输出一致性验证报告](../../tests/reports/qwen-adn-megagdn.md#megagdn-实机性能)

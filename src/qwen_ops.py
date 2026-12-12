@@ -6,11 +6,11 @@ import sys
 from functools import wraps
 
 
-def _install_worker_ops():
+def _install_adn_qbmm():
     try:
         from adn_custom_ops import adn_qbmm_qwen
     except (ImportError, OSError):
-        adn_qbmm_qwen = None
+        return
     if adn_qbmm_qwen is not None:
         from vllm_ascend.quantization.methods.w8a8.w8a8_dynamic import AscendW8A8DynamicLinearMethod
 
@@ -18,14 +18,8 @@ def _install_worker_ops():
 
         AscendW8A8DynamicLinearMethod.apply = make_adn_apply(adn_qbmm_qwen)
 
-    # Ascend selects the Qwen patch according to the worker's hardware profile.
-    qwen_patch = sys.modules.get("vllm_ascend.patch.worker.patch_qwen3_5")
-    if qwen_patch is None:
-        return
-    if os.environ.get("INFER_TURBO_ENABLE_MEGA_GDN") == "1":
-        from infer_turbo.ops.mega_gdn import install_mega_gdn
 
-        install_mega_gdn(qwen_patch)
+def _install_adn_mrope(qwen_patch):
     try:
         from adn_custom_ops import adn_rope_qkv_norm_mrope
     except (ImportError, OSError):
@@ -39,20 +33,41 @@ def _install_worker_ops():
 
 
 def register_worker_ops():
+    qbmm = os.environ.get("INFER_TURBO_ENABLE_ADN_QBMM") == "1"
+    mrope = os.environ.get("INFER_TURBO_ENABLE_ADN_MROPE") == "1"
+    mega_gdn = os.environ.get("INFER_TURBO_ENABLE_MEGA_GDN") == "1"
+    if not (qbmm or mrope or mega_gdn):
+        return
+
     from vllm_ascend import utils
 
     original = utils.adapt_patch
     if getattr(original, "_infer_turbo_qwen_ops", False):
         return
 
+    def install_worker_ops():
+        if qbmm:
+            _install_adn_qbmm()
+
+        # Ascend selects the Qwen patch according to the worker's hardware profile.
+        qwen_patch = sys.modules.get("vllm_ascend.patch.worker.patch_qwen3_5")
+        if qwen_patch is None:
+            return
+        if mega_gdn:
+            from infer_turbo.ops.mega_gdn import install_mega_gdn
+
+            install_mega_gdn(qwen_patch)
+        if mrope:
+            _install_adn_mrope(qwen_patch)
+
     @wraps(original)
     def adapt_patch(is_global_patch=False):
         result = original(is_global_patch)
         if not is_global_patch:
-            _install_worker_ops()
+            install_worker_ops()
         return result
 
     adapt_patch._infer_turbo_qwen_ops = True
     utils.adapt_patch = adapt_patch
     if "vllm_ascend.patch.worker" in sys.modules:
-        _install_worker_ops()
+        install_worker_ops()
