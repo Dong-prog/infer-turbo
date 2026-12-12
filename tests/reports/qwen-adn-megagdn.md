@@ -33,6 +33,8 @@ python -m pytest -q "$repo/tests/ut/ascend/test_mega_gdn_paged.py"
 
 ## MegaGDN 实机性能
 
+本节记录 `.5.only` 与 `.6.only` 的历史测试。改用公开预热接口后的 `.7.only` 与同期重测的 `.6.only` 见 [S2 预热接口对照报告](megagdn-s2-warmup.md)。
+
 2026-12-12 在 125 的 0–3 卡（4 × Ascend 910B4）上测试 Qwen3.6-27B-W8A8。使用 vLLM / vLLM Ascend 0.30.0、Runner V1、TP4、MTP 5、`FULL_DECODE_ONLY`、BF16 激活及 SSM 缓存。最大上下文 75,808，最多 8 个请求，每批最多 32,768 个 token，显存利用率 0.90。基线未加载 infer-turbo。测试用的 `.only` 包只注册 MegaGDN，其入口自动启用该算子。本 PR 构建的完整插件需要显式打开开关。
 
 [S2 实测启动脚本](../service-configs/megagdn-20261212.sh) 使用容器内的 `/model`、`/wheel-env/packages` 和当前目录的 `packages`。分别以 `off` 和 `on` 启动基线和 `.6.only`。复现 `.5.only` 时使用对应包并调整版本检查。脚本启用本机开发接口，供压测客户端清理前缀缓存。

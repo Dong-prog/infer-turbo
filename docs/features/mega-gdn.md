@@ -47,4 +47,5 @@ worker 在显存 profiling 时调用 `xllm_ops.prepare_device(device, conv_dim=c
 - **设备验证**　在装好两个 wheel 的 A2/A3 环境从插件仓根目录运行 `python tests/ut/ascend/test_mega_gdn_paged.py`，对照 PyTorch 递推结果检查门控输出、跨阶段状态、离散页和槽位 padding。
 - **关闭**　执行 `export INFER_TURBO_ENABLE_MEGA_GDN=0` 或取消设置该变量，重启服务和所有 worker 并重建缓存。
 
-[查看工作区、性能和输出一致性验证报告](../../tests/reports/qwen-adn-megagdn.md#megagdn-实机性能)
+- [公开预热接口的 S2 复测与工作区复用检查](../../tests/reports/megagdn-s2-warmup.md)
+- [早期工作区优化、五场景性能和输出一致性验证](../../tests/reports/qwen-adn-megagdn.md#megagdn-实机性能)
