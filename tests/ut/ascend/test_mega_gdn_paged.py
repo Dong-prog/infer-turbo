@@ -57,10 +57,11 @@ class TestMegaGDNPagedNPU(unittest.TestCase):
         inputs = tuple(t.npu() for t in (qkv, z, b, a))
         out = torch.zeros_like(inputs[1])
         key = (out.device, channels, nv)
-        _prepare_device(*key, (512, 1024, 8, 5))
+        _prepare_device(*key, 1024)
+        # Inspect the pinned wheel's buffers without allocating or resizing them.
         prefill_ws = gdn._PREFILL_WS[out.device]
         scratch = gdn._DECODE_SCRATCH[key]
-        self.assertGreaterEqual(scratch[0].shape[0], 512)
+        self.assertGreaterEqual(scratch[0].shape[0], 256)
 
         def i32(values):
             return torch.tensor(values, device="npu", dtype=torch.int32)

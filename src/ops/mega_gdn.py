@@ -11,36 +11,6 @@ _SSM_DTYPES = (torch.bfloat16, torch.float32)
 _PREFILL_TILE_ROWS = 8192
 
 
-def _workspace_limits(config):
-    scheduler = config.scheduler_config
-    prefill_rows = scheduler.max_num_batched_tokens
-    query_width = 1 + (getattr(config.speculative_config, "num_speculative_tokens", 0) or 0)
-    decode_rows = min(prefill_rows, scheduler.max_num_seqs * query_width)
-    # A decode-only DP rank may receive inputs padded to another rank's prefill.
-    parallel = config.parallel_config
-    if parallel.data_parallel_size > 1:
-        decode_rows = prefill_rows
-    capture_rows = config.compilation_config.max_cudagraph_capture_size or 0
-    tp = parallel.tensor_parallel_size
-    decode_rows = (max(decode_rows, capture_rows) + tp - 1) // tp * tp
-    return decode_rows, prefill_rows, min(scheduler.max_num_seqs, prefill_rows), query_width + 2
-
-
-def _prefill_workspace_bytes(rows, requests, conv_rows, conv_dim, nv):
-    # Packed groups fit in one tile. Longer individual sequences use the
-    # operator's native streaming path, which preserves the FP32 carry.
-    rows = min(rows, _PREFILL_TILE_ROWS)
-    tile = 128
-    token_matrix = rows * nv * tile * 2
-    matrix_rows = ((rows + (tile - 1) * requests) // tile) * tile
-    conv_snapshot = requests * conv_rows * conv_dim * 2
-    buffers = (rows * (conv_dim * 2 + nv * 12) + max(token_matrix, conv_snapshot)
-               + max(token_matrix, matrix_rows * nv * tile * 2) + token_matrix)
-    # Include per-core tiles, CANN library workspace and single-request carry.
-    frontend_min = rows * nv * tile * 2 * 5 + (32 << 20)
-    return max(160 << 20, frontend_min, buffers + (32 << 20) + nv * tile * tile * 4)
-
-
 @cache
 def _prefill_buffers(device, stream, rows, conv_dim, nv):
     # xllm_ops records every launch tensor on the NPU stream. Keep the
@@ -50,28 +20,24 @@ def _prefill_buffers(device, stream, rows, conv_dim, nv):
 
 
 @cache
-def _reserve_workspace(device, conv_dim, nv, decode_rows, prefill_rows, requests, conv_rows):
+def _reserve_workspace(device, conv_dim, nv):
     import xllm_ops
 
     if conv_dim is None:
         xllm_ops.prepare_device(device)
         return
-    from xllm_ops import gdn
-    prefill_bytes = _prefill_workspace_bytes(prefill_rows, requests, conv_rows, conv_dim, nv)
-    gdn._get_prefill_ws(device, prefill_bytes)
-    gdn._get_decode_scratch(device, decode_rows, conv_dim, nv)
     xllm_ops.prepare_device(device, conv_dim=conv_dim, nv=nv)
 
 
-def _prepare_device(device, conv_dim, nv, limits):
+def _prepare_device(device, conv_dim, nv, prefill_rows):
     if device.type in ("cpu", "meta"):
         return
     if device.index is None:
         device = torch.device(device.type, torch.npu.current_device())
     with _warmup_lock:
-        _reserve_workspace(device, conv_dim, nv, *limits)
+        _reserve_workspace(device, conv_dim, nv)
         if device.type == "npu" and conv_dim is not None:
-            _prefill_buffers(device, torch.npu.current_stream(device), limits[1], conv_dim, nv)
+            _prefill_buffers(device, torch.npu.current_stream(device), prefill_rows, conv_dim, nv)
 
 
 def _prefill_groups(meta):
@@ -107,11 +73,11 @@ def _warmup_builder(base):
                 layers = vllm_config.compilation_config.static_forward_context
                 layer = layers.get(layer_names[0]) if layer_names else None
                 if layer is None:
-                    _prepare_device(device, None, None, (0, 0, 0, 0))
+                    _prepare_device(device, None, None, 0)
                     return
                 conv_dim = (2 * layer.key_dim + layer.value_dim) // layer.tp_size
                 nv = layer.num_v_heads // layer.tp_size
-            _prepare_device(device, conv_dim, nv, _workspace_limits(vllm_config))
+            _prepare_device(device, conv_dim, nv, vllm_config.scheduler_config.max_num_batched_tokens)
 
         def build(self, common_prefix_len, common_attn_metadata, num_accepted_tokens=None,
                   num_decode_draft_tokens_cpu=None, fast_build=False, num_actual_reqs=None):
@@ -240,7 +206,7 @@ def _mega_gdn(qkv: torch.Tensor, z: torch.Tensor, b: torch.Tensor, a: torch.Tens
     ctx = get_forward_context()
     layer = ctx.no_compile_layers[layer_name]
     if ctx.attn_metadata is None:  # memory profiling, before KV allocation
-        _prepare_device(qkv.device, qkv.shape[-1], z.shape[1], layer._mega_gdn_workspace_limits)
+        _prepare_device(qkv.device, qkv.shape[-1], z.shape[1], layer._mega_gdn_prefill_rows)
         return
     conv, ssm = layer.kv_cache
     weight = _get_packed_conv_weights(layer)
@@ -257,7 +223,7 @@ def _mega_gdn(qkv: torch.Tensor, z: torch.Tensor, b: torch.Tensor, a: torch.Tens
     buffers = None
     if meta.num_prefills and qkv.device.type == "npu":
         buffers = _prefill_buffers(qkv.device, torch.npu.current_stream(qkv.device),
-                                   layer._mega_gdn_workspace_limits[1], qkv.shape[-1], nv)
+                                   layer._mega_gdn_prefill_rows, qkv.shape[-1], nv)
     run_paged_gdn(xllm_ops, meta, (qkv, z, b, a), state, out, buffers)
     logger.info_once("infer-turbo MegaGDN active (xllm_ops paged KV), SSM cache dtype=%s", ssm.dtype)
 
@@ -328,7 +294,7 @@ def install_mega_gdn(qwen_patch):
         conv_dtype, ssm_dtype = layer.get_state_dtype()
         if layer.num_spec > 16 or conv_dtype != torch.bfloat16 or ssm_dtype not in _SSM_DTYPES:
             raise ValueError("MegaGDN requires <=16 draft tokens, BF16 conv cache and BF16 or FP32 SSM cache")
-        layer._mega_gdn_workspace_limits = _workspace_limits(vllm_config)
+        layer._mega_gdn_prefill_rows = vllm_config.scheduler_config.max_num_batched_tokens
 
     select_builder = AscendGDNFusedAttentionBackend.get_builder_cls
 
