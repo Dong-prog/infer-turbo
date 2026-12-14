@@ -1,0 +1,54 @@
+name: Sync latest wheel
+
+on:
+  workflow_run:
+    workflows: ["infer_turbo wheel"]
+    types: [completed]
+    branches: ["releases/v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infer-turbo-latest-wheel
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'NAIE-lab/infer-turbo' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Run only the default branch's code. Never execute a triggering run's artifacts.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests/ci
+      - uses: actions/checkout@v4
+        with:
+          ref: wheel
+          path: published
+      - name: Verify and mirror the newest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/latest_wheel.py sync published/latest
+      - name: Commit the wheel and manifest together
+        working-directory: published
+        run: |
+          git add -- latest/infer_turbo.whl latest/manifest.json
+          if git diff --cached --quiet; then
+            echo "No new release to mirror."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Mirror published wheel $(jq -r .filename latest/manifest.json)"
+          git push origin HEAD:refs/heads/wheel
