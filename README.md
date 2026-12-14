@@ -23,7 +23,7 @@ infer-turbo 通过 vLLM 插件接口接入推理服务，无需修改 vLLM Ascen
 
 ## 最新消息 🔥
 
-- **2026-12-12** · 完成 [MegaGDN 预热方式对比](tests/reports/megagdn-s2-warmup.md)。四卡 910B4 的 S2 场景中，两版输出吞吐基本持平。
+- **2026-12-12** · [五项优化的插件验证](tests/reports/qwen-adn-megagdn.md#完整插件验证)通过 35 项单元测试，并在 Ascend 910B4 上通过独立进程配置测试和 MegaGDN 设备测试。
 - **2026-12-10** · 发布 [infer-turbo 0.2.3](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3)，在 INT8 AllReduce 基础上新增目标模型 LM Head 在线量化。
 
 ## 下载列表
