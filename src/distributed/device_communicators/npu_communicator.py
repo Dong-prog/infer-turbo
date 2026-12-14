@@ -4,12 +4,20 @@ from infer_turbo.distributed.device_communicators.quantized_all_reduce import Qu
 from vllm.logger import init_logger
 
 from vllm_ascend.ascend_config import get_ascend_config
-from vllm_ascend.distributed.device_communicators.npu_communicator import NPUCommunicator
+from vllm_ascend.distributed.device_communicators import npu_communicator as base_communicator
 
 logger = init_logger(__name__)
 
+# Capture the upstream communicator before any patch swaps the module
+# attribute, so TurboNPUCommunicator always inherits from the real
+# NPUCommunicator instead of a previously patched (possibly self-referential)
+# value.
+BaseNPUCommunicator = getattr(
+    base_communicator, "_INFER_TURBO_BASE_COMMUNICATOR", base_communicator.NPUCommunicator
+)
 
-class TurboNPUCommunicator(NPUCommunicator):
+
+class TurboNPUCommunicator(BaseNPUCommunicator):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         options = get_ascend_config().quantized_all_reduce_config
