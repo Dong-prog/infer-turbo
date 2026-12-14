@@ -1,76 +1,156 @@
-# infer-turbo
+<h1 align="center">infer-turbo</h1>
 
-**infer-turbo 是面向 vLLM / vLLM Ascend 的性能优化插件。** 团队在本仓库维护相对上游基线的增量代码，并将同一基线已合入的优化打成一个 wheel。部署时按推理环境选择插件版本，再按工作负载选择需要的特性。
+<p align="center"><b>面向昇腾 NPU 的 vLLM Ascend 增量性能优化插件</b></p>
+
+<p align="center">
+  <a href="https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3"><img alt="正式版 0.2.3" src="https://img.shields.io/badge/wheel-0.2.3-13855B"></a>
+  <a href="pyproject.toml"><img alt="vLLM 0.30.0" src="https://img.shields.io/badge/vLLM-0.30.0-2878B5"></a>
+  <a href="https://github.com/vllm-project/vllm-ascend/tree/releases/v0.30.0"><img alt="vLLM Ascend 0.30.0" src="https://img.shields.io/badge/vLLM_Ascend-0.30.0-D44837"></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache_2.0-586575"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.3/infer_turbo-0.2.3-py3-none-any.whl"><b>下载 wheel</b></a> ·
+  <a href="#使用指南"><b>快速开始</b></a> ·
+  <a href="#优化特性"><b>优化特性</b></a> ·
+  <a href="#性能验证"><b>性能验证</b></a> ·
+  <a href="#开发指南"><b>开发指南</b></a>
+</p>
+
+---
+
+infer-turbo 通过 vLLM 插件接口接入推理服务，无需修改 vLLM Ascend 源码。你可以在已有环境中安装一个 wheel，按模型和硬件选择通信量化、输出层量化或融合算子。**所有优化默认关闭，启用后需要重启服务和 worker。**
+
+## 最新消息 🔥
+
+- **2026-12-12** · [五项优化的插件验证](tests/reports/qwen-adn-megagdn.md#完整插件验证)通过 35 项单元测试，并在 Ascend 910B4 上通过独立进程配置测试和 MegaGDN 设备测试。
+- **2026-12-10** · 发布 [infer-turbo 0.2.3](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3)，在 INT8 AllReduce 基础上新增目标模型 LM Head 在线量化。
 
 ## 下载列表
 
-用有仓库读取权限的 GitHub 账号下载。先核对环境中的 vLLM 和 vLLM Ascend 版本，再选择对应行的 wheel。同一基线可直接安装目标版本。
+适用于 **Python ≥ 3.10、vLLM 0.30.0 和 vLLM Ascend 0.30.0**。下载团队发布的文件需要使用有仓库读取权限的 GitHub 账号。
 
-| 插件版本 | vLLM / vLLM Ascend | 版本说明 | 下载 | 性能数据 |
-| --- | --- | --- | --- | --- |
-| **0.2.2** | 0.30.0 / 0.30.0 | 推荐安装。由独立的增量插件仓库构建。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) | [查看 S1–S9 性能报告](https://github.com/NAIE-lab/infer-turbo/blob/releases/v0.30.0/tests/performance.md) |
-| 0.2.1 | 0.30.0 / 0.30.0 | 修复独立启动的 EngineCore 读取特性配置的问题。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) | — |
-| 0.2.0 | 0.30.0 / 0.30.0 | 早期版本，供已有部署复现或回滚。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) | — |
+| 你需要的优化 | 推荐安装方式 |
+| --- | --- |
+| INT8 AllReduce、LM Head 在线量化 | **[下载正式版 0.2.3](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.3/infer_turbo-0.2.3-py3-none-any.whl)** · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3) |
+| 还需要 ADN 算子或 MegaGDN | [从本仓库 main 构建 wheel](#从源码安装)，另装对应的算子包 |
+
+<details>
+<summary>历史版本与回滚下载</summary>
+
+以下版本均适配同一套 0.30.0 基线，可直接安装目标版本。
+
+| 版本 | 说明 | 下载与校验 |
+| --- | --- | --- |
+| 0.2.2 | 独立插件仓库构建，包含 INT8 AllReduce | [wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) |
+| 0.2.1 | 修复独立启动的 EngineCore 读取特性配置的问题 | [wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) |
+| 0.2.0 | 首次提供 INT8 AllReduce | [wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) |
+
+</details>
 
 ## 使用指南
 
-```mermaid
-flowchart TD
-    A["确认推理环境的基线版本"] --> B["下载匹配的 wheel，校验并安装到各节点"]
-    B --> C["选择特性，按特性指南配置服务"]
-    C --> D["重启服务和 worker，运行代表性请求"]
-    D --> E["确认特性实际生效，对照输出质量和性能"]
-    E -->|满足目标| F["保留配置"]
-    E -->|需要回退| G["关闭该特性或恢复先前的插件版本"]
-```
+### 1. 安装插件
 
-### 1. 安装与核对
-
-在服务和各 worker 使用的 Python 环境中检查基线版本。从上表下载匹配的 wheel，对照发布说明中的 SHA-256，然后在每个节点安装同一份文件。以下是 Linux 上安装 0.2.2 的示例。
+在推理服务和各 worker 的 Python 环境中运行 `pip show vllm vllm-ascend`，确认两者均为 `0.30.0`。下载正式版后，在每个节点的下载目录执行同一条命令。
 
 ```bash
-python -m pip show vllm vllm-ascend
-sha256sum infer_turbo-0.2.2-py3-none-any.whl
-python -m pip install ./infer_turbo-0.2.2-py3-none-any.whl
-python -m pip check
-python -m pip show infer-turbo
+pip install ./infer_turbo-0.2.3-py3-none-any.whl
 ```
 
-### 2. 选择并配置特性
+<details>
+<summary>校验 0.2.3 文件和安装结果（Linux）</summary>
 
-在特性指南中核对设备、适用场景、默认行为和启用方式。沿用已有的模型和服务启动命令，将所选特性的配置合入其中。如果部署使用 `VLLM_PLUGINS` 指定加载名单，请在服务和 worker 的已有名单中追加 `infer_turbo`。完成配置后重启相关进程。
+下载后先核对 SHA-256，安装后用 `pip show` 查看版本，用 `pip check` 检查依赖。
 
-| 当前可用特性 | 适用场景 | 操作说明 |
+```bash
+echo '5339ba8927396d262a3228f559ae3c58a6df33a3b22cfcf157fe17633d9efa5e  infer_turbo-0.2.3-py3-none-any.whl' | sha256sum -c -
+pip show infer-turbo
+pip check
+```
+
+</details>
+
+### 2. 启用 INT8 AllReduce
+
+以 Atlas A2 四卡推理为例。将 `/path/to/model` 换成模型路径，保留原有模型参数。如果已有 `--additional-config`，请把 `quantized_all_reduce_config` 合入原 JSON。若设置了 `VLLM_PLUGINS`，在服务和所有 worker 的已有名单中追加 `infer_turbo`。
+
+```bash
+vllm serve /path/to/model --tensor-parallel-size 4 \
+  --additional-config '{"quantized_all_reduce_config":{"enable":true}}'
+```
+
+### 3. 确认请求是否命中量化
+
+启动后发送代表性请求，在 worker 日志中依次查找两条记录。
+
+| 日志 | 含义 |
+| --- | --- |
+| `Quantized AllReduce enabled` | 通信器已启用量化，尚需确认请求是否命中。 |
+| `infer_turbo PR19000 INT8 AllReduce executed` | 该通信器首次实际执行了 INT8 AllReduce。 |
+
+如果只看到第一条，先检查单次 AllReduce 的 BF16 张量是否达到默认门限 **32 MiB**，再检查通信是否走了融合路径。详见[触发条件与回滚](docs/features/quantized-allreduce.md)。
+
+## 优化特性
+
+点击特性名查看完整配置和验证方法。**正式版 0.2.3 包含前两项**，通过 `--additional-config` 配置。后三项需安装源码版和对应算子包，通过环境变量独立开启。
+
+| 特性 | 适用场景 | 启用设置 |
 | --- | --- | --- |
-| INT8 AllReduce 通信量化 | Atlas A2 上多卡推理中的大张量通信，默认关闭。 | [配置示例、生效日志和回滚方式](docs/features/quantized-allreduce.md) |
-| 目标模型 LM Head 在线量化 | Model Runner V2，A2/A3 使用动态 INT8，A5 使用 MXFP8，默认关闭。 | [配置、兼容范围和验证方式](docs/features/lm-head-quantization.md) |
-| ADN W8A8 量化矩阵乘 | 动态量化线性层，依赖 `adn_qbmm_qwen` | [`INFER_TURBO_ENABLE_ADN_QBMM=1`](docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) |
-| ADN QKV Norm 与 MRoPE 融合 | Qwen 多模态 RoPE，连续 BF16 输入，1～72 行，非编译路径 | [`INFER_TURBO_ENABLE_ADN_MROPE=1`](docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) |
-| MegaGDN | A2/A3 上的 Qwen 预填充、解码和推测验证，默认关闭。 | [`INFER_TURBO_ENABLE_MEGA_GDN=1`](docs/features/mega-gdn.md) |
+| [INT8 AllReduce](docs/features/quantized-allreduce.md) | Atlas A2，2～8 个 rank 的 BF16 大张量通信 | `"quantized_all_reduce_config":{"enable":true}` |
+| [LM Head 在线量化](docs/features/lm-head-quantization.md) | Model Runner V2，A2/A3 使用动态 INT8，A5 使用 MXFP8 | `"lm_head_quantization":"w8a8_dynamic"` |
+| [ADN W8A8 矩阵乘](docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) | 动态量化线性层，依赖 `adn_custom_ops` | `INFER_TURBO_ENABLE_ADN_QBMM=1` |
+| [ADN QKV Norm 与 MRoPE 融合](docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) | Qwen 多模态 RoPE，非编译路径，1～72 行连续 BF16 输入 | `INFER_TURBO_ENABLE_ADN_MROPE=1` |
+| [MegaGDN](docs/features/mega-gdn.md) | A2/A3 上的 Qwen 预填充、解码和推测验证 | `INFER_TURBO_ENABLE_MEGA_GDN=1` |
 
-两个 ADN 算子和 MegaGDN 默认全部关闭，安装依赖不会自动启用。启动前为服务和所有 worker 分别设置所需变量，只有值为 `1` 才尝试启用。设置为 `0` 或取消设置后重启即可关闭对应特性。[查看验证报告及测试范围](tests/reports/qwen-adn-megagdn.md)
+### 从源码安装
 
-### 3. 验证效果与回滚
+要验证 ADN 或 MegaGDN，请在本仓库 `main` 分支根目录执行以下命令。依照特性文档，在各节点另装匹配的 [adn_custom_ops](docs/features/qwen-adn.md) 或 [xllm_ops](docs/features/mega-gdn.md)。启动前将选用的环境变量传给服务和所有 worker。
 
-[五项特性验证汇总与历史性能数据](tests/performance.md)涵盖完整插件测试、INT8 AllReduce 专项和 0.2.2 组合压测。对比时请核对实测版本、场景和时延单位。
+```bash
+git rev-parse HEAD
+wheel_dir=$(mktemp -d)
+pip wheel --no-deps -w "$wheel_dir" .
+sha256sum "$wheel_dir"/infer_turbo-*.whl
+pip install --no-deps --force-reinstall "$wheel_dir"/infer_turbo-*.whl
+```
 
-1. 用 `python -m pip show infer-turbo` 确认每个运行环境安装了预期版本。发送能覆盖目标场景的请求，按特性指南列出的运行信号确认优化路径确实执行。
-2. 用同一模型、硬件、并行配置和请求集对照优化前后的结果。根据业务目标比较输出质量、吞吐和延迟，保留对照时的版本与配置，以便复现。
-3. 若只需回退一项优化，按该特性指南恢复配置并重启。若需回退整个插件，在所有节点安装先前兼容的 wheel，恢复对应服务配置并重启。完整卸载时执行 `python -m pip uninstall infer-turbo`，从启动配置和显式插件名单中移除相应条目。
+源码包会替换当前环境中的 infer-turbo。开发分支与历史正式版可能使用相同的版本号，请记录提交号和 SHA-256，并在各节点安装同一份 wheel。
+
+<details>
+<summary>关闭单项优化、回退版本或卸载</summary>
+
+- **关闭单项优化**。将通信量化的 `enable` 改为 `false`，或移除 LM Head 量化配置。ADN 和 MegaGDN 可将对应环境变量设为 `0` 或取消设置。
+- **回退版本**。在所有节点安装[历史版本](#下载列表)，移除该版本不支持的配置。若版本号相同，安装时加上 `--force-reinstall --no-deps`。
+- **卸载插件**。在所有节点执行 `pip uninstall infer-turbo`，清理特性配置和环境变量，并从显式插件名单中移除 `infer_turbo`。
+
+以上操作完成后，重启服务和所有 worker。
+
+</details>
+
+## 性能验证
+
+在 4 × Ascend 910B4 上，使用 Qwen3.6-27B W8A8、TP4、MTP5 和 **0.2.0 测试包**进行通信量化专项测试。命中 INT8 的四个场景中，平均首 token 时延（TTFT）下降 **6.57%～10.00%**。S4 的平均每个输出 token 时延（TPOT）增加 3.20%。S3 未命中量化，TTFT 增加 3.66%，每组仅两轮，无法确定原因。
+
+| 验证报告 | 可以查到的内容 |
+| --- | --- |
+| [通信量化 S1～S5](docs/features/quantized-allreduce.md#性能验证) · [HTML 报告（下载后打开）](docs/features/quantized-allreduce/quantized-allreduce-125.html) | 各场景的 TTFT、TPOT、INT8 调用次数及对照配置 |
+| [五项特性汇总与 S1～S9 组合测试](tests/performance.md) | 每项特性的验证范围、历史测试包和组合压测结果 |
+| [完整插件验证](tests/reports/qwen-adn-megagdn.md#完整插件验证) · [MegaGDN 实机性能](tests/reports/qwen-adn-megagdn.md#megagdn-实机性能) | 单测与设备测试复现命令、独立算子包的吞吐和输出差异 |
+
+复测时固定模型、硬件、并行配置和请求集，每次只切换一项优化，同时检查输出质量、吞吐和时延。不同报告的场景编号和负载可能不同，组合测试也无法分离单项收益。
 
 ## 开发指南
 
-```mermaid
-flowchart TD
-    A["Fork 团队仓库，从 main 创建特性分支"] --> B["实现增量特性，补充测试和使用说明"]
-    B --> C["构建并安装 wheel，运行 CPU 与目标设备测试"]
-    C --> D["向团队 main 提交 PR 并合入"]
-    D --> E{"该特性需要交付到哪个基线？"}
-    E -->|暂不发布| F["保留在 main，可下载 Actions 测试包"]
-    E -->|例如 0.30.0| G["挑选 main 提交，向 releases/v0.30.0 提回移 PR"]
-    G --> H["在目标基线验证并合入"]
-    H --> I["新插件版本通过 CI 后发布 Release wheel"]
-```
+| 分支 | 用途 | 交付方式 |
+| --- | --- | --- |
+| `main` | 集成新特性和回归测试 | 从个人 fork 向团队 `main` 提 PR，按提交下载 CI 测试包 |
+| `releases/v0.30.0` | 维护 vLLM Ascend 0.30.0 适配 | 从 `main` 挑选提交，回移 PR 合入并通过 CI 后发布新版本 |
+
+以 [INT8 AllReduce 的接入与测试](docs/features/quantized-allreduce.md#开发与测试)为例，从[插件入口](src/plugin.py)可以追踪配置注册、通信器选择和量化算子调用。新增优化时在 `src/` 下沿用上游模块的相对路径，在 [docs/features/](docs/features/) 添加配置、验证报告和回滚说明。
+
+<details>
+<summary>从个人 fork 开发特性、构建 wheel 并提交 PR</summary>
 
 ### 1. 从 main 开发增量特性
 
@@ -88,7 +168,7 @@ git switch --no-track -c feat/my-optimization team/main
 
 ### 2. 实现并验证特性
 
-将特性的配置、触发条件和执行逻辑放在所属模块。需要注册新能力时，复用现有的插件入口。多个优化共用同一调用点时，在实现和测试中明确选择顺序与回退行为。在 `docs/features/` 补充面向使用者的说明，写清支持的版本、启用方法、如何确认生效以及如何关闭，并在首页的特性列表中添加入口。[插件入口](src/plugin.py)
+将配置、触发条件和执行逻辑放在所属模块，复用现有的插件入口。多个优化共用同一调用点时，在实现和测试中明确选择顺序与回退行为。完成特性文档后，在首页的特性列表中添加入口。
 
 从仓库根目录用独立的 Python 3.12 环境构建 wheel。下面的 Bash 命令从源码目录外测试安装产物，自动发现当前单元测试目录中的 `test_*.py`。`--no-deps` 用于本次 CPU 验证。
 
@@ -104,7 +184,7 @@ python -m pip install --no-deps --force-reinstall "$TEST_DIR"/dist/*.whl
 
 在目标设备的推理环境安装同一 wheel，覆盖启用、关闭和不满足触发条件的场景。用可复现的工作负载验证正确性和性能，并让 CI 执行新增的 CPU 回归测试。通信量化的独立进程测试和多卡基准可作为一个实例。[通信量化开发与测试](docs/features/quantized-allreduce.md#开发与测试)
 
-### 3. 先合入 main，按需回移
+### 3. 向团队 main 提交 PR
 
 将特性提交并推到个人 fork。PR 的目标选 `NAIE-lab/infer-turbo:main`，说明适用基线、启用方式、回退条件，并附上测试结果。性能改动同时记录硬件、负载和开关前后的对照数据。私有 fork 的 PR 若未触发 Actions，可在 PR 中附上本地 wheel 测试结果供评审。[团队 main 分支](https://github.com/NAIE-lab/infer-turbo/tree/main)
 
@@ -114,6 +194,11 @@ git diff --cached --stat
 git commit -s -m "Add incremental inference optimization"
 git push -u origin feat/my-optimization
 ```
+
+</details>
+
+<details>
+<summary>回移特性、获取 CI 测试包与发布正式版</summary>
 
 特性合入 `main` 后，如需交付到 0.30.0，从团队的 `releases/v0.30.0` 新建回移分支。以下示例适用于已 squash 为单个提交的特性，将 `MAIN_COMMIT_SHA` 换成其在 `main` 上的提交号。
 
@@ -126,7 +211,13 @@ git push -u origin backport/my-optimization-v0.30.0
 
 向 `releases/v0.30.0` 提交回移 PR，关联原 PR，在目标基线上验证后合入。适配新的上游基线时，发布分支与上游同名，并同步更新依赖版本、基线提交和下载列表。
 
-### 4. 获取测试包与发布正式版本
+### 获取测试包与发布正式版本
 
 - 验证某次提交时，在 Actions 中按分支和提交号选择成功运行，从摘要下载 ZIP 并解压。例如 `infer-turbo-0.2.2-py3-none-any.zip` 内含可用 pip 安装的 `infer_turbo-0.2.2-py3-none-any.whl`。[wheel 构建记录](https://github.com/NAIE-lab/infer-turbo/actions/workflows/infer_turbo_wheel.yml)
 - 发布新版本时，在发布改动中更新 `pyproject.toml` 的插件版本和本页下载列表。发布分支收到推送后，CI 核对分支名与 wheel 声明的 vLLM Ascend 基线，测试通过后以 `v<基线版本>-infer-turbo-v<插件版本>` 创建 Release。已有同名 Release 时，该次构建的 wheel 可从 Actions 获取。[发布工作流](.github/workflows/infer_turbo_wheel.yml) · [所有正式版本](https://github.com/NAIE-lab/infer-turbo/releases)
+
+</details>
+
+## 许可证
+
+infer-turbo 采用 [Apache License 2.0](LICENSE)。
