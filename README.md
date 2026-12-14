@@ -34,6 +34,19 @@ infer-turbo 通过 vLLM 插件接口接入推理服务，无需修改 vLLM Ascen
 | --- | --- |
 | INT8 AllReduce、LM Head 在线量化 | **[下载正式版 0.2.3](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.3/infer_turbo-0.2.3-py3-none-any.whl)** · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3) |
 | 还需要 ADN 算子或 MegaGDN | [从本仓库 main 构建 wheel](#从源码安装)，另装对应的算子包 |
+| 自动化部署，始终取固定入口的新包 | [wheel 分支的 latest 目录](https://github.com/NAIE-lab/infer-turbo/tree/wheel/latest) · [自动校验与安装](#自动化安装) |
+
+### 自动化安装
+
+固定路径为 [`wheel:latest/infer_turbo.whl`](https://github.com/NAIE-lab/infer-turbo/blob/wheel/latest/infer_turbo.whl)。该文件是下载别名，pip 需要带版本和兼容性标签的原始文件名。请在已配置团队仓 Git 读取权限、已安装匹配基线的环境中，从本仓库根目录执行：
+
+```bash
+python scripts/latest_wheel.py install
+```
+
+脚本只拉取 `wheel` 分支的最新快照，按同一提交中的 [manifest.json](https://github.com/NAIE-lab/infer-turbo/blob/wheel/latest/manifest.json) 校验 SHA-256，在临时目录恢复原文件名，然后重新安装插件，保留现有依赖。服务和所有 worker 安装完成后，按需启用特性并重启。
+
+首次放入的 **0.2.4** 由主干 [dd950b9](https://github.com/NAIE-lab/infer-turbo/commit/dd950b9c6f4ad5d89daa84d8686fb9b645d1880a) 构建，仅调整包版本。后续[同步工作流](.github/workflows/latest_wheel.yml)在发布分支的原工作流成功后，按发布时间同步最新正式 Release 的原始 wheel 和校验清单。普通主干构建、PR、预发布和旧任务重跑不会覆盖新包。同步失败时可在 Actions 中选择 **Sync latest wheel**，在 `main` 上手动重试。需要复现历史环境时，请固定使用相应的版本化 Release。
 
 <details>
 <summary>历史版本与回滚下载</summary>
