@@ -1,7 +1,6 @@
 {
   "filename": "infer_turbo-0.2.5-py3-none-any.whl",
-  "sha256": "dcaeb6553909cce499aefa6521e980d420db9300c7b765e16ff2a639f4a27105",
-  "source": "v0.30.0-infer-turbo-v0.2.5",
-  "published_at": "2026-12-14T13:40:26Z",
-  "id": 481704934
+  "sha256": "0977b8129fc4b746172edf5ceaf92c1628b4b0d2ffaf8f6aacb7180cbc0c7a47",
+  "source": "main@a3c51707663c3522da26f23ae4e1073b9a568ba1",
+  "published_at": "2026-12-15T06:34:08Z"
 }
