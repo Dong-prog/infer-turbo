@@ -193,10 +193,43 @@ class TestMegaGDN(unittest.TestCase):
                 _mega_gdn(qkv, z, gate, gate, torch.empty_like(z), "layer")
                 self.assertIs(self.ops.mega_gdn_paged_decode.call_args.args[8], ssm)
 
+    def test_builder_forwards_batch_shared_cache(self):
+        class Builder:
+            def __init__(self, *args):
+                pass
+
+            def build(self, prefix, common, accepted, draft, fast, actual, *, batch_shared_cache):
+                return NS(spec_decode_metadata=None, args=(prefix, common, accepted, draft, fast, actual),
+                          cache=batch_shared_cache)
+
+        builder = _warmup_builder(Builder)(None, [], self.config, torch.device("cpu"))
+        cache = {}
+        args = (2, object(), object(), object(), True, 3)
+        meta = builder.build(*args, batch_shared_cache=cache)
+        self.assertIs(meta.cache, cache)
+        self.assertEqual(meta.args, args)
+        self.assertIsNone(builder.build(0, None).cache)
+
+    def test_builder_preserves_legacy_build_signature(self):
+        class Builder:
+            def __init__(self, *args):
+                self.spec_sequence_masks_cpu = torch.tensor([True, False])
+
+            def build(self, prefix, common, accepted, draft, fast, actual):
+                return NS(spec_decode_metadata=object(), num_prefills=1, num_spec_decodes=1,
+                          num_spec_decode_tokens=2)
+
+        builder = _warmup_builder(Builder)(None, [], self.config, torch.device("cpu"))
+        self.assertEqual(builder.build(0, None)._mega_gdn_spec_prefix, 2)
+        self.assertEqual(builder.build(0, None, batch_shared_cache={})._mega_gdn_spec_prefix, 2)
+
     def test_builder_and_profile_share_device_preparation(self):
         class Builder:
             def __init__(self, spec, names, config, device):
                 self.spec = spec
+
+            def build(self, *args, **kwargs):
+                return NS(spec_decode_metadata=None, cache=kwargs["batch_shared_cache"])
 
         device = torch.device("privateuseone:0")
         spec = NS(shapes=((10, 10240), (48, 128, 128)))
@@ -210,7 +243,10 @@ class TestMegaGDN(unittest.TestCase):
         self.assertIs(builder, _warmup_builder(Builder))
         with patch.dict(sys.modules, mods):
             _mega_gdn(NS(device=device, shape=(2, 10240)), NS(shape=(2, 48, 128)), None, None, None, "layer")
-            self.assertIs(builder(spec, ["layer"], self.config, device).spec, spec)
+            instance = builder(spec, ["layer"], self.config, device)
+            self.assertIs(instance.spec, spec)
+            cache = {}
+            self.assertIs(instance.build(0, None, batch_shared_cache=cache).cache, cache)
             builder(NS(), ["layer"], self.config, device)
             self.ops.prepare_device.assert_called_once_with(device, conv_dim=10240, nv=48)
             builder(NS(), [], self.config, device)
@@ -258,8 +294,12 @@ class TestMegaGDN(unittest.TestCase):
                 return torch.bfloat16, self.ssm_dtype
 
         register = Mock()
+
+        class Builder:
+            build = Mock()
+
         class Backend:
-            get_builder_cls = staticmethod(lambda: object)
+            get_builder_cls = staticmethod(lambda: Builder)
 
         mods = {"xllm_ops": self.ops,
                 "vllm.compilation.breakable_cudagraph": NS(eager_break_during_capture=lambda f: f),
@@ -276,7 +316,7 @@ class TestMegaGDN(unittest.TestCase):
             install_mega_gdn(NS(_GDN_PATCH_TARGET=Layer))
             register.assert_called_once_with(op_name="infer_turbo_mega_gdn", op_func=_mega_gdn, mutates_args=["out"])
             self.ops.initialize.assert_called_once_with()
-            self.assertIs(Backend.get_builder_cls(), _warmup_builder(object))
+            self.assertIs(Backend.get_builder_cls(), _warmup_builder(Builder))
             for dtype in (torch.bfloat16, torch.float32):
                 layer_config.ssm_dtype = dtype
                 layer = Layer(layer_config, config)
