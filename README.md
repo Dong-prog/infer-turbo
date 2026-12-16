@@ -23,8 +23,8 @@ infer-turbo 通过 vLLM 插件接口接入推理服务，无需修改 vLLM Ascen
 
 ## 最新消息 🔥
 
+- **2026-12-16** · `main` 接入 [infer-ops 的 24 个算子](#infer-ops-算子)，可按 7 个领域独立启用。查看 [Qwen3.6-27B-W8A8 精度与性能报告](docs/features/infer-ops-validation.md)。
 - **2026-12-14** · [infer-turbo 0.2.5](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.5) 修复了部分 Ascend worker 直接创建原生通信器、导致量化开关无法生效的问题。
-
 - **2026-12-12** · [五项优化的插件验证](tests/reports/qwen-adn-megagdn.md#完整插件验证)通过 35 项单元测试，并在 Ascend 910B4 上通过独立进程配置测试和 MegaGDN 设备测试。
 - **2026-12-10** · 发布 [infer-turbo 0.2.3](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3)，在 INT8 AllReduce 基础上新增目标模型 LM Head 在线量化。
 
@@ -36,7 +36,8 @@ infer-turbo 通过 vLLM 插件接口接入推理服务，无需修改 vLLM Ascen
 | --- | --- |
 | INT8 AllReduce、LM Head 在线量化 | **[下载正式版 0.2.5](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.5/infer_turbo-0.2.5-py3-none-any.whl)** · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.5) |
 | ADN 算子或 MegaGDN | 安装同一份 0.2.5 wheel，另装 [adn_custom_ops](docs/features/qwen-adn.md) 或 [xllm_ops](docs/features/mega-gdn.md) |
-| 自动化部署，始终取固定入口的新包 | [wheel 分支的 latest 目录](https://github.com/NAIE-lab/infer-turbo/tree/wheel/latest) · [自动校验与安装](#自动化安装) |
+| [infer-ops 算子](#infer-ops-算子) | 从 [`main` 源码构建插件](#从源码安装)，按[接入指南](docs/features/infer-ops.md#安装和启用)安装匹配的 `infer_ops` 算子包和所需扩展 |
+| 自动化部署，始终取最新正式版 | [wheel 分支的 latest 目录](https://github.com/NAIE-lab/infer-turbo/tree/wheel/latest) · [自动校验与安装](#自动化安装) |
 
 ### 自动化安装
 
@@ -69,7 +70,7 @@ python scripts/latest_wheel.py install
 
 ### 1. 安装插件
 
-在推理服务和各 worker 的 Python 环境中运行 `pip show vllm vllm-ascend`，确认两者均为 `0.30.0`。下载正式版后，在每个节点的下载目录执行同一条命令。
+在推理服务和各 worker 的 Python 环境中运行 `pip show vllm vllm-ascend`，确认两者均为 `0.30.0`。使用 infer-ops 请按[源码安装说明](#从源码安装)操作。使用正式版 0.2.5 时，在每个节点的下载目录执行以下命令。
 
 ```bash
 pip install ./infer_turbo-0.2.5-py3-none-any.whl
@@ -110,7 +111,11 @@ vllm serve /path/to/model --tensor-parallel-size 4 \
 
 ## 优化特性
 
-点击特性名查看完整配置和验证方法。**正式版 0.2.5 包含前五项优化**。前两项通过 `--additional-config` 配置。ADN 和 MegaGDN 需另装对应算子包。使用 infer-ops 请从源码构建插件并安装匹配的算子包。
+`main` 提供 **12 个独立开关**，包括正式版 0.2.5 已有的 5 项优化和 [infer-ops 的 7 个领域](#infer-ops-算子)。所有开关默认关闭。
+
+### 正式版 0.2.5 与 main 共有的优化
+
+将前两项的设置合入 `--additional-config` 的 JSON。其余三项通过环境变量启用，ADN 依赖 `adn_custom_ops`，MegaGDN 依赖 `xllm_ops`。
 
 | 特性 | 适用场景 | 启用设置 |
 | --- | --- | --- |
@@ -119,7 +124,22 @@ vllm serve /path/to/model --tensor-parallel-size 4 \
 | [ADN W8A8 矩阵乘](docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) | 动态量化线性层，依赖 `adn_custom_ops` | `INFER_TURBO_ENABLE_ADN_QBMM=1` |
 | [ADN QKV Norm 与 MRoPE 融合](docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) | Qwen 多模态 RoPE，非编译路径，1～72 行连续 BF16 输入 | `INFER_TURBO_ENABLE_ADN_MROPE=1` |
 | [MegaGDN](docs/features/mega-gdn.md) | A2/A3 上的 Qwen 预填充、解码和推测验证 | `INFER_TURBO_ENABLE_MEGA_GDN=1` |
-| [infer-ops 24 个算子](docs/features/infer-ops.md) | Ascend 910B 上的 GDN、通信与归一化、注意力、MoE、张量拆分、DSpark 和 W8A8 | `INFER_TURBO_ENABLE_INFER_OPS_<领域>=1`，七个开关默认关闭 |
+
+### infer-ops 算子
+
+正式版 0.2.5 尚未接入 infer-ops。要在 Ascend 910B（A2）上使用这 24 个算子，请[从 `main` 源码构建插件](#从源码安装)并安装匹配的 `infer_ops` 算子包。[接入指南](docs/features/infer-ops.md#安装和启用)中标为“桥接”的 12 个算子还需要 `infer-turbo-aclnn` 扩展。
+
+| 领域 | 算子数 | 适用场景 | 启用设置 |
+| --- | ---: | --- | --- |
+| [GDN](docs/features/infer-ops.md#gdn-和-独立-gdn-路径) | 5 | Qwen 线性注意力的分页预填充、解码和推测验证 | `INFER_TURBO_ENABLE_INFER_OPS_GDN=1` |
+| [通信与归一化](docs/features/infer-ops.md#通信与归一化) | 5 | 残差与 RMSNorm 融合、动态量化、词表 AllGather | `INFER_TURBO_ENABLE_INFER_OPS_COMM_NORM=1` |
+| [注意力](docs/features/infer-ops.md#注意力-和-aclnn-适配) | 4 | Qwen QKV 归一化与旋转位置编码、分页解码、MLA 合并 | `INFER_TURBO_ENABLE_INFER_OPS_ATTENTION=1` |
+| [MoE](docs/features/infer-ops.md#moe-和-拆分) | 4 | Top-8 路由、专家解码和结果合并 | `INFER_TURBO_ENABLE_INFER_OPS_MOE=1` |
+| [张量拆分](docs/features/infer-ops.md#moe-和-拆分) | 2 | GDN 的 QKVZBA 和 BA 投影拆分 | `INFER_TURBO_ENABLE_INFER_OPS_SPLIT=1` |
+| [DSpark](docs/features/infer-ops.md#dspark-和-量化) | 3 | 草稿模型的 KV 与 QKV 处理、贪心提议 | `INFER_TURBO_ENABLE_INFER_OPS_DSPARK=1` |
+| [W8A8 量化](docs/features/infer-ops.md#dspark-和-量化) | 1 | 动态 INT8 矩阵乘，同一开关还控制 [Qwen MTP 首批预填充的有效行裁剪](docs/features/infer-ops.md#qwen-mtp-首批-prefill) | `INFER_TURBO_ENABLE_INFER_OPS_QUANT=1` |
+
+各 rank 使用相同的环境变量，修改后重启服务和所有 worker。调用不满足[算子约束](docs/features/infer-ops.md#调度与回退)时沿用原实现。两个 GDN 开关同时开启时，`xllm_ops` 优先。验证 infer-ops 的 GDN 时，请先设置 `INFER_TURBO_ENABLE_MEGA_GDN=0`。
 
 ### 从源码安装
 
@@ -154,7 +174,7 @@ pip install --no-deps --force-reinstall "$wheel_dir"/infer_turbo-*.whl
 | --- | --- |
 | [infer-ops 精度与性能](docs/features/infer-ops-validation.md) | Qwen3.6-27B-W8A8 的吞吐、首批与全量时延、显存、LongBench 评分和未复测场景 |
 | [通信量化 S1～S5](docs/features/quantized-allreduce.md#性能验证) · [HTML 报告（下载后打开）](docs/features/quantized-allreduce/quantized-allreduce-125.html) | 各场景的 TTFT、TPOT、INT8 调用次数及对照配置 |
-| [五项特性汇总与 S1～S9 组合测试](tests/performance.md) | 每项特性的验证范围、历史测试包和组合压测结果 |
+| [特性验证汇总与历史组合测试](tests/performance.md) | infer-ops 验证范围、原有五项优化的测试依据和 0.2.2 的 S1～S9 组合压测结果 |
 | [完整插件验证](tests/reports/qwen-adn-megagdn.md#完整插件验证) · [MegaGDN 实机性能](tests/reports/qwen-adn-megagdn.md#megagdn-实机性能) | 单测与设备测试复现命令、独立算子包的吞吐和输出差异 |
 
 复测时固定模型、硬件、并行配置和请求集，每次只切换一项优化，同时检查输出质量、吞吐和时延。不同报告的场景编号和负载可能不同，组合测试也无法分离单项收益。

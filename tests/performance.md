@@ -1,5 +1,11 @@
 # vLLM Ascend v0.30.0 推理性能记录
 
+## infer-ops 验证
+
+[`main` 的特性列表](../README.md#infer-ops-算子)列出了 7 个领域的独立开关。[接入指南](../docs/features/infer-ops.md#验证与边界)记录 24 个算子的单卡、分页和多卡测试范围。
+
+[Qwen3.6-27B-W8A8 验证报告](../docs/features/infer-ops-validation.md)对比了无插件基线、原接入和优化后的吞吐、时延、显存与输出质量。优化后复测了 S1、S2、S4。[首批算子跟踪](../docs/features/infer-ops-validation.md#首批-prefill-与算子跟踪)显示，三个场景均命中了相同的 6 个 infer-ops 算子。S3、S5 仅有优化前的对照数据。
+
 ## 五项特性验证汇总
 
 2026-12-12 在 125 环境（Ascend 910B4、Python 3.12、vLLM 和 vLLM Ascend 0.30.0）分别验证了 [PR #7](https://github.com/NAIE-lab/infer-turbo/pull/7) 和[回移 PR #8](https://github.com/NAIE-lab/infer-turbo/pull/8) 的源码构建包。每个包均通过 35 项插件单测、1 项独立进程配置测试和 1 项 MegaGDN 设备测试。这两次验证均使用对应 PR 的源码构建包，复测时请按提交选择源码，避免误用此前发布的同版本 wheel。
