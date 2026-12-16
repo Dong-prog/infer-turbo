@@ -110,7 +110,7 @@ vllm serve /path/to/model --tensor-parallel-size 4 \
 
 ## 优化特性
 
-点击特性名查看完整配置和验证方法。**正式版 0.2.5 包含以下五项优化**。前两项通过 `--additional-config` 配置，后三项还需安装对应算子包，通过环境变量独立开启。
+点击特性名查看完整配置和验证方法。**正式版 0.2.5 包含前五项优化**。前两项通过 `--additional-config` 配置。ADN 和 MegaGDN 需另装对应算子包。使用 infer-ops 请从源码构建插件并安装匹配的算子包。
 
 | 特性 | 适用场景 | 启用设置 |
 | --- | --- | --- |
@@ -119,10 +119,11 @@ vllm serve /path/to/model --tensor-parallel-size 4 \
 | [ADN W8A8 矩阵乘](docs/features/qwen-adn.md#adn-w8a8-量化矩阵乘) | 动态量化线性层，依赖 `adn_custom_ops` | `INFER_TURBO_ENABLE_ADN_QBMM=1` |
 | [ADN QKV Norm 与 MRoPE 融合](docs/features/qwen-adn.md#adn-qkv-norm-与-mrope-融合) | Qwen 多模态 RoPE，非编译路径，1～72 行连续 BF16 输入 | `INFER_TURBO_ENABLE_ADN_MROPE=1` |
 | [MegaGDN](docs/features/mega-gdn.md) | A2/A3 上的 Qwen 预填充、解码和推测验证 | `INFER_TURBO_ENABLE_MEGA_GDN=1` |
+| [infer-ops 24 个算子](docs/features/infer-ops.md) | Ascend 910B 上的 GDN、通信与归一化、注意力、MoE、张量拆分、DSpark 和 W8A8 | `INFER_TURBO_ENABLE_INFER_OPS_<领域>=1`，七个开关默认关闭 |
 
 ### 从源码安装
 
-要验证尚未发布的改动，请在本仓库 `main` 分支根目录执行以下命令。依照特性文档，在各节点另装匹配的 [adn_custom_ops](docs/features/qwen-adn.md) 或 [xllm_ops](docs/features/mega-gdn.md)。启动前将选用的环境变量传给服务和所有 worker。
+要验证尚未发布的改动，请在本仓库 `main` 分支根目录执行以下命令。依照特性文档，在各节点另装匹配的 [adn_custom_ops](docs/features/qwen-adn.md)、[xllm_ops](docs/features/mega-gdn.md) 或 [infer-ops](docs/features/infer-ops.md)。启动前将选用的环境变量传给服务和所有 worker。
 
 ```bash
 git rev-parse HEAD
@@ -137,7 +138,7 @@ pip install --no-deps --force-reinstall "$wheel_dir"/infer_turbo-*.whl
 <details>
 <summary>关闭单项优化、回退版本或卸载</summary>
 
-- **关闭单项优化**。将通信量化的 `enable` 改为 `false`，或移除 LM Head 量化配置。ADN 和 MegaGDN 可将对应环境变量设为 `0` 或取消设置。
+- **关闭单项优化**。将通信量化的 `enable` 改为 `false`，或移除 LM Head 量化配置。ADN、MegaGDN 和 infer-ops 可将对应环境变量设为 `0` 或取消设置。
 - **回退版本**。在所有节点安装[历史版本](#下载列表)，移除该版本不支持的配置。若版本号相同，安装时加上 `--force-reinstall --no-deps`。
 - **卸载插件**。在所有节点执行 `pip uninstall infer-turbo`，清理特性配置和环境变量，并从显式插件名单中移除 `infer_turbo`。
 
@@ -151,6 +152,7 @@ pip install --no-deps --force-reinstall "$wheel_dir"/infer_turbo-*.whl
 
 | 验证报告 | 可以查到的内容 |
 | --- | --- |
+| [infer-ops 精度与性能](docs/features/infer-ops-validation.md) | Qwen3.6-27B-W8A8 的吞吐、首批与全量时延、显存、LongBench 评分和未复测场景 |
 | [通信量化 S1～S5](docs/features/quantized-allreduce.md#性能验证) · [HTML 报告（下载后打开）](docs/features/quantized-allreduce/quantized-allreduce-125.html) | 各场景的 TTFT、TPOT、INT8 调用次数及对照配置 |
 | [五项特性汇总与 S1～S9 组合测试](tests/performance.md) | 每项特性的验证范围、历史测试包和组合压测结果 |
 | [完整插件验证](tests/reports/qwen-adn-megagdn.md#完整插件验证) · [MegaGDN 实机性能](tests/reports/qwen-adn-megagdn.md#megagdn-实机性能) | 单测与设备测试复现命令、独立算子包的吞吐和输出差异 |
