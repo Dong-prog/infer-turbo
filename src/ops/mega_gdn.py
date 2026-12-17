@@ -228,7 +228,7 @@ def _mega_gdn(qkv: torch.Tensor, z: torch.Tensor, b: torch.Tensor, a: torch.Tens
     logger.info_once("infer-turbo MegaGDN active (xllm_ops paged KV), SSM cache dtype=%s", ssm.dtype)
 
 
-def _forward(self, hidden_states, output=None):
+def project_gdn(self, hidden_states):
     if hasattr(self, "in_proj_qkv"):
         qkv, _ = self.in_proj_qkv(hidden_states)
         ba, _ = self.in_proj_ba(hidden_states)
@@ -249,6 +249,11 @@ def _forward(self, hidden_states, output=None):
                                    self.value_dim // self.tp_size), dim=-1)
             b, a = self._split_ba_for_tp(ba)
     z = z.reshape(qkv.shape[0], -1, self.head_v_dim)
+    return qkv, z, b, a
+
+
+def _forward(self, hidden_states, output=None):
+    qkv, z, b, a = project_gdn(self, hidden_states)
     out = torch.zeros_like(z, memory_format=torch.contiguous_format)
     torch.ops.vllm.infer_turbo_mega_gdn(qkv, z, b, a, out, self.prefix)
     result, _ = self.out_proj(out.flatten(1))

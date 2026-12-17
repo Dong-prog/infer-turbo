@@ -36,7 +36,8 @@ def register_worker_ops():
     qbmm = os.environ.get("INFER_TURBO_ENABLE_ADN_QBMM") == "1"
     mrope = os.environ.get("INFER_TURBO_ENABLE_ADN_MROPE") == "1"
     mega_gdn = os.environ.get("INFER_TURBO_ENABLE_MEGA_GDN") == "1"
-    if not (qbmm or mrope or mega_gdn):
+    infer_gdn = os.environ.get("INFER_TURBO_ENABLE_INFER_OPS_GDN") == "1"
+    if not (qbmm or mrope or mega_gdn or infer_gdn):
         return
 
     from vllm_ascend import utils
@@ -45,7 +46,12 @@ def register_worker_ops():
     if getattr(original, "_infer_turbo_qwen_ops", False):
         return
 
+    installed = False
+
     def install_worker_ops():
+        nonlocal installed
+        if installed:
+            return
         if qbmm:
             _install_adn_qbmm()
 
@@ -57,8 +63,13 @@ def register_worker_ops():
             from infer_turbo.ops.mega_gdn import install_mega_gdn
 
             install_mega_gdn(qwen_patch)
+        elif infer_gdn:
+            from infer_turbo.infer_ops.runtime import install
+
+            install(qwen_patch)
         if mrope:
             _install_adn_mrope(qwen_patch)
+        installed = True
 
     @wraps(original)
     def adapt_patch(is_global_patch=False):

@@ -11,11 +11,12 @@ def register_platform_config() -> None:
     from infer_turbo.ascend_config import register_config
 
     register_config()
-    if os.environ.get("INFER_TURBO_ENABLE_MEGA_GDN") == "1":
+    legacy = os.environ.get("INFER_TURBO_ENABLE_MEGA_GDN") == "1"
+    if legacy or os.environ.get("INFER_TURBO_ENABLE_INFER_OPS_GDN") == "1":
         from vllm.config.compilation import CompilationConfig
 
         # Piecewise graph replay must re-enter the op with this step's metadata.
-        op = "vllm::infer_turbo_mega_gdn"
+        op = "vllm::infer_turbo_mega_gdn" if legacy else "vllm::infer_turbo_paged_gdn"
         if op not in CompilationConfig._attention_ops:
             CompilationConfig._attention_ops.append(op)
     # Returning None keeps the upstream Ascend platform as the only provider.
