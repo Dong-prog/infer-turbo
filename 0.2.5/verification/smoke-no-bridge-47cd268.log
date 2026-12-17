@@ -1,0 +1,67 @@
+Processing /work/infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl
+Processing /work/infer_turbo-0.2.5-py3-none-any.whl
+Installing collected packages: infer-turbo, infer-ops
+
+Successfully installed infer-ops-0.1.0 infer-turbo-0.2.5
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+/tmp/two/infer_turbo/__init__.py
+{'vllm': '0.30.0+empty', 'vllm-ascend': '0.30.0', 'infer-turbo': '0.2.5', 'torch': '2.10.0+cpu', 'torch-npu': '2.10.0.post7', 'infer-ops': '0.1.0'}
+Bridge absent (verified)
+INFO 12-17 07:21:25 [__init__.py:52] Available plugins for group vllm.platform_plugins:
+INFO 12-17 07:21:25 [__init__.py:54] - infer_turbo -> infer_turbo.plugin:register_platform_config
+INFO 12-17 07:21:25 [__init__.py:54] - ascend -> vllm_ascend:register
+INFO 12-17 07:21:25 [__init__.py:66] Loading plugin infer_turbo
+INFO 12-17 07:21:25 [__init__.py:66] Loading plugin ascend
+/usr/local/python3.12.16/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:13: FutureWarning: triton.language.extra.cann.extension.atan2 is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.atan2 instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.atan2")
+/usr/local/python3.12.16/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:35: FutureWarning: triton.language.extra.cann.extension.isfinited is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.isfinited instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.isfinited")
+/usr/local/python3.12.16/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:49: FutureWarning: triton.language.extra.cann.extension.finitef is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.finitef instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.finitef")
+INFO 12-17 07:21:26 [__init__.py:272] Platform plugin ascend is activated
+INFO 12-17 07:21:27 [platform.py:74] Breakable CUDAGraph on Ascend is opt-in; using VLLM_USE_BREAKABLE_CUDAGRAPH=0.
+<vllm_ascend.platform.NPUPlatform object at 0xffff21dfda60>
+INFO 12-17 07:21:41 [patch_indexer_kv_dtype.py:102] Patched AttentionConfig.indexer_kv_dtype to accept 'int8' (DeepSeek V4 Ascend indexer K cache dtype).
+INFO 12-17 07:21:41 [patch_kv_cache_dtype.py:117] Patched CacheConfig.cache_dtype to accept 'int8' and 'mxfp8' (Ascend KV cache dtypes).
+WARNING 12-17 07:22:00 [patch_triton.py:332] NPU Triton causal_conv1d_update is unavailable (cannot import name 'causal_conv1d_update_npu' from 'vllm_ascend.ops.triton.mamba.causal_conv1d' (/vllm-workspace/vllm-ascend/vllm_ascend/ops/triton/mamba/causal_conv1d.py)); falling back to the PyTorch implementation, which syncs per request and therefore stalls ACL graph capture at decode-FULL.
+WARNING 12-17 07:22:02 [indexer_topk.py:29] Failed to import the DeepSelect extension (vllm._deepselect_C): No module named 'vllm._deepselect_C'
+MegaGdnMtpDecode True
+MegaGdnPrefillOp True
+MegaGdnFullDecode True
+Worker GDN enabled with graph registration <class 'vllm.model_executor.layers.mamba.gdn.qwen_gdn_linear_attn.QwenGatedDeltaNetAttention'>
+Loaded ['infer_turbo.infer_ops', 'infer_turbo.infer_ops.gdn', 'infer_turbo.infer_ops.runtime', 'infer_turbo.infer_ops.standalone']
+test_prefill_to_ragged_spec_decode (__main__.TestMegaGDNPagedNPU.test_prefill_to_ragged_spec_decode) ... [W1217 07:22:13.683831169 NPUCachingAllocator.cpp:204] Warning: The current CANN and HDK(driver) versions require processing for 32 padding size, with memory allocation. (function operator())
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 4.892s
+
+OK
+[W1217 07:22:23.975367824 NPUCachingAllocator.cpp:204] Warning: The current CANN and HDK(driver) versions require processing for 32 padding size, with memory allocation. (function operator())
+[Gate 1] tp4_b1_q6_bf16               out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b2_q6_bf16               out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q6_bf16               out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b8_q6_bf16               out_cos=1.000000 (max=0.01562, rel=0.00004) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b12_q6_bf16              out_cos=1.000000 (max=0.12500, rel=0.00027) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q1_bf16               out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q8_bf16               out_cos=1.000000 (max=0.00098, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q6_fp32               out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q6_fp16               out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b8_q6_ragged_pad         out_cos=1.000000 (max=0.00006, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q6_merged_qkvz        out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp2_b4_q6_bf16               out_cos=1.000000 (max=0.00781, rel=0.00002) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] k6144_nonresident_a1         out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] nk1_nv1_true_empty_w1        out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] nk1_nv3_empty_w1_32aic       out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] k64_sparse_ba_splitk         out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] q17_max_ub_fp32              out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] q17_max_ub_fp16              out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] q17_max_ub_bf16              out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] tp4_b4_q6_mid_invalid_page   out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] b41_q1_nk16_nv64_gt64_heads  out_cos=1.000000 (max=0.00000, rel=0.00000) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Gate 1] b64_q5_nk16_nv64_chunk_fallback out_cos=1.000000 (max=0.06250, rel=0.00007) cs_cos=1.000000 ss_cos=1.000000 oob=True -> PASS
+[Regressions] 13/13 boundary, log-domain-FP64, NZ-view, monotonic/unique-pages, 2-stream & 300x inplace MTE3-WAW checks -> PASS
+[Gate 2] B=1 (T=6) 100x ACLGraph replay (poisoned out+cs+ss bit-exact): bit_diffs=0 -> PASS
+[Gate 2] B=4 (T=24) 100x ACLGraph replay (poisoned out+cs+ss bit-exact): bit_diffs=0 -> PASS
+[Gate 2] B=8 (T=48) 100x ACLGraph replay (poisoned out+cs+ss bit-exact): bit_diffs=0 -> PASS
+ALL GATES PASSED.
