@@ -2,6 +2,7 @@
 """Select the plugin LM head while the standard NPU worker loads the model."""
 
 from infer_turbo.ops.vocab_parallel_embedding import TurboParallelLMHead
+from infer_turbo.worker.dspark import supply_dspark_head
 from vllm.model_executor.custom_op import op_registry_oot
 from vllm_ascend import utils
 from vllm_ascend.ops.vocab_parallel_embedding import AscendParallelLMHead
@@ -21,6 +22,7 @@ class TurboNPUWorker(NPUWorker):
             raise RuntimeError(f"infer_turbo expected the standard Ascend {name} registration, got {current!r}.")
         op_registry_oot[name] = ascend_ops[name] = TurboParallelLMHead
         try:
-            super().load_model()
+            with supply_dspark_head(self.vllm_config):
+                super().load_model()
         finally:
             op_registry_oot[name] = ascend_ops[name] = AscendParallelLMHead
