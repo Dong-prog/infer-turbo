@@ -8,7 +8,10 @@
 
 | 插件版本 | vLLM / vLLM Ascend | 版本说明 | 下载 | 性能数据 |
 | --- | --- | --- | --- | --- |
-| **0.2.3** | 0.30.0 / 0.30.0 | 推荐安装。新增目标模型 LM Head 在线量化，包含 INT8 AllReduce 通信量化。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.3/infer_turbo-0.2.3-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3) | — |
+| **0.2.6** | 0.30.0 / 0.30.0 | 推荐版本。原五项优化加 infer-ops GDN，双包适用 Python 3.12、Linux aarch64、Ascend 910B。 | [infer-turbo 0.2.6](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.6/infer_turbo-0.2.6-py3-none-any.whl) · [infer-ops 0.1.0](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.6/infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl) · [SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.6/SHA256SUMS.txt) | [发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.6) · [GDN 指南](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md) |
+| 0.2.5 | 0.30.0 / 0.30.0 | 修复部分 worker 绕过 INT8 AllReduce 的问题。 | [插件](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.5/infer_turbo-0.2.5-py3-none-any.whl) | [发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.5) |
+| 0.2.4 | 0.30.0 / 0.30.0 | 新增 ADN 和 xllm_ops MegaGDN。 | [插件](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.4/infer_turbo-0.2.4-py3-none-any.whl) | [发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.4) |
+| 0.2.3 | 0.30.0 / 0.30.0 | 新增目标模型 LM Head 在线量化，包含 INT8 AllReduce 通信量化。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.3/infer_turbo-0.2.3-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.3) | — |
 | 0.2.2 | 0.30.0 / 0.30.0 | 由独立的增量插件仓库构建，包含 INT8 AllReduce 通信量化。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.2/infer_turbo-0.2.2-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.2) | [查看 S1–S9 性能报告](https://github.com/NAIE-lab/infer-turbo/blob/releases/v0.30.0/tests/performance.md) |
 | 0.2.1 | 0.30.0 / 0.30.0 | 修复独立启动的 EngineCore 读取特性配置的问题。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.1/infer_turbo-0.2.1-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.1) | — |
 | 0.2.0 | 0.30.0 / 0.30.0 | 早期版本，供已有部署复现或回滚。 | [下载 wheel](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.0/infer_turbo-0.2.0-py3-none-any.whl) · [发布说明与 SHA-256](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.0) | — |
@@ -27,7 +30,7 @@ flowchart TD
 
 ### 1. 安装与核对
 
-在服务和各 worker 使用的 Python 环境中检查基线版本。从上表下载匹配的 wheel，对照发布说明中的 SHA-256，然后在每个节点安装同一份文件。以下是 Linux 上安装 0.2.3 的示例。
+在服务和各 worker 使用的 Python 环境中检查基线版本。从上表下载匹配的 wheel，对照发布说明中的 SHA-256，然后在每个节点安装同一份文件。使用 0.2.6 时，请按[双包安装步骤](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md)操作。本维护分支的源码版本仍为 0.2.3，下文保留 0.2.3 的示例。
 
 ```bash
 python -m pip show vllm vllm-ascend
