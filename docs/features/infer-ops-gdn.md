@@ -1,20 +1,20 @@
-# 0.2.5 分支的 infer-ops GDN
+# infer-turbo 0.2.6 的 infer-ops GDN
 
-本分支基于[团队 0.2.5 正式版](https://github.com/NAIE-lab/infer-turbo/tree/v0.30.0-infer-turbo-v0.2.5)（`e4f36c8`），保留 INT8 AllReduce、LM Head 在线量化、ADN W8A8、ADN QKV Norm 与 MRoPE、xllm_ops MegaGDN。插件只接入 infer-ops 的 GDN 领域。团队双包支持三个 GDN 入口，其他六个领域的开关均无效。所有优化默认关闭。
+0.2.6 提供六项可选优化，包括 INT8 AllReduce、LM Head 在线量化、ADN W8A8、ADN QKV Norm 与 MRoPE、xllm_ops MegaGDN 和 infer-ops GDN。所有开关默认关闭。本版本只接入 infer-ops 的 GDN 领域，归档中的两个包可用三个 GDN 入口。
 
 ## 安装和启用
 
-[团队双包归档](https://github.com/NAIE-lab/infer-turbo/tree/wheel/0.2.5)包含从 `47cd268` 构建的主插件、配套算子库和[校验清单](https://github.com/NAIE-lab/infer-turbo/blob/wheel/0.2.5/SHA256SUMS.txt)。请从该目录获取文件，或按照[使用指南](../../README.md#使用指南)克隆 `wheel` 分支。原正式版与 `latest/` 中的主包不能替代本次归档。
+从 [GitHub Release](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.6) 或[团队归档](https://github.com/NAIE-lab/infer-turbo/tree/wheel/0.2.6)获取两个 wheel 和校验文件，也可以使用[自动安装](../../README.md#自动化安装)。
 
 使用 Linux aarch64、Python 3.12 和 Ascend 910B（A2）。请先加载 CANN，确认各节点已安装 vLLM 和 vLLM Ascend 0.30.0、匹配的 PyTorch 与 torch_npu，以及 packaging ≥ 21。实测环境为 Ascend 910B4、PyTorch 2.10.0、torch_npu 2.10.0.post7。
 
-在包含两个 wheel 和 `SHA256SUMS.txt` 的目录执行以下命令。主插件和原正式包同名同版本，使用 `--force-reinstall` 确保替换同版本文件。`--no-deps` 保留已配置的推理环境。
+在包含两个 wheel 和 `SHA256SUMS.txt` 的目录执行以下命令。主插件可能与已有实验包同名同版本，使用 `--force-reinstall` 确保替换同版本文件。`--no-deps` 保留已配置的推理环境。
 
 ```bash
 sha256sum -c SHA256SUMS.txt &&
 python -m pip install --no-index --no-deps --force-reinstall \
   ./infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl \
-  ./infer_turbo-0.2.5-py3-none-any.whl
+  ./infer_turbo-0.2.6-py3-none-any.whl
 ```
 
 要复现双包环境，请选择未安装桥接扩展的环境。重装这两个包会保留已有扩展，插件可自动加载它。用下面的命令核对版本、GDN 模块和扩展状态。
@@ -23,11 +23,11 @@ python -m pip install --no-index --no-deps --force-reinstall \
 python - <<'PY'
 from importlib.metadata import version
 from importlib.util import find_spec
-assert version("infer-turbo") == "0.2.5"
+assert version("infer-turbo") == "0.2.6"
 assert version("infer-ops") == "0.1.0"
 assert find_spec("infer_turbo.infer_ops.gdn") is not None
 assert find_spec("infer_turbo_aclnn") is None, "当前环境另有桥接扩展，请使用干净的双包环境"
-print("infer-turbo 0.2.5 + infer-ops 0.1.0")
+print("infer-turbo 0.2.6 + infer-ops 0.1.0")
 PY
 ```
 
@@ -60,7 +60,7 @@ export INFER_TURBO_ENABLE_INFER_OPS_GDN=1
 
 ## 验证
 
-安装并启用双包后，在 `0.2.5` 分支源码根目录执行以下命令。设备测试使用空闲的逻辑 0 号卡。
+安装并启用双包后，在 `0.2.6` 分支源码根目录执行以下命令。设备测试使用空闲的逻辑 0 号卡。
 
 ```bash
 python -m unittest discover -s tests/ut/infer_turbo -p 'test_*.py'
@@ -69,15 +69,4 @@ export INFER_TURBO_ENABLE_INFER_OPS_GDN=1
 python tests/ut/ascend/test_mega_gdn_paged.py -v
 ```
 
-[2026-12-17 实机日志](https://github.com/NAIE-lab/infer-turbo/blob/wheel/0.2.5/verification/smoke-no-bridge-47cd268.log)记录了 Ascend 910B4 单卡环境下的双包验证，已确认未安装桥接扩展。
-
-| 测试范围 | 结果 |
-| --- | --- |
-| vLLM 注册 | Qwen worker、图模式入口及三个 GDN 接口可用 |
-| 分页预填充接变长推测解码 | 对照 CPU 参考值，BF16、FP16、FP32 三种 SSM 缓存均通过 |
-| infer-ops FullDecode 专项 | 22 项数值测试和 13 项边界回归均通过 |
-| FullDecode 图回放 | 批量 1、4、8 各 100 次。输出、卷积缓存和 SSM 缓存均无逐位差异 |
-
-FullDecode 专项来自 infer-ops 提交 `a590dfd` 的 `tests/test_mega_gdn_full_decode.py --skip-bench`。图回放结果只覆盖算子级验证。实际模型的算子命中情况需通过 profiling 确认，本次未测试整模型吞吐和时延。
-
-若需恢复原正式包，请对照[原发布说明](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.5)校验文件，再用 `--force-reinstall --no-deps` 安装并重启服务和所有 worker。
+单元测试覆盖开关优先级、依赖缺失和算子回退。分页测试核对预填充、变长推测解码以及 BF16、FP16、FP32 三种缓存的输出和状态。要判断模型请求是否实际命中，请在设备时间线上检查表中算子。以上步骤不提供整模型吞吐或时延数据。

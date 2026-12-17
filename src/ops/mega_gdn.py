@@ -2,6 +2,7 @@
 """Qwen GDN on the xllm_ops paged [K, V] recurrent-state ABI."""
 
 from functools import cache, wraps
+from inspect import Parameter, signature
 from threading import Lock
 
 import torch
@@ -60,6 +61,12 @@ def _prefill_groups(meta):
 
 @cache
 def _warmup_builder(base):
+    # Ascend builds differ in cache support. Check once per builder class.
+    params = signature(base.build).parameters
+    supports_cache = "batch_shared_cache" in params or any(
+        p.kind == Parameter.VAR_KEYWORD for p in params.values()
+    )
+
     class MegaGDNBuilder(base):
         def __init__(self, kv_cache_spec, layer_names, vllm_config, device):
             super().__init__(kv_cache_spec, layer_names, vllm_config, device)
@@ -80,9 +87,11 @@ def _warmup_builder(base):
             _prepare_device(device, conv_dim, nv, vllm_config.scheduler_config.max_num_batched_tokens)
 
         def build(self, common_prefix_len, common_attn_metadata, num_accepted_tokens=None,
-                  num_decode_draft_tokens_cpu=None, fast_build=False, num_actual_reqs=None):
+                  num_decode_draft_tokens_cpu=None, fast_build=False, num_actual_reqs=None,
+                  batch_shared_cache=None):
+            kwargs = {"batch_shared_cache": batch_shared_cache} if supports_cache else {}
             meta = super().build(common_prefix_len, common_attn_metadata, num_accepted_tokens,
-                                 num_decode_draft_tokens_cpu, fast_build, num_actual_reqs)
+                                 num_decode_draft_tokens_cpu, fast_build, num_actual_reqs, **kwargs)
             if meta.spec_decode_metadata is not None and (meta.num_prefills or meta.num_decodes):
                 # Read the builder's CPU mask once per batch. Stable partition
                 # is already in input order when all speculative requests lead.
