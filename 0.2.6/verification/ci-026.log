@@ -1,0 +1,22 @@
+test_bad_digest_or_missing_asset_preserves_previous_snapshot (test_latest_wheel.TestLatestWheel.test_bad_digest_or_missing_asset_preserves_previous_snapshot) ... ok
+test_bad_operator_preserves_previous_snapshot (test_latest_wheel.TestLatestWheel.test_bad_operator_preserves_previous_snapshot) ... ok
+test_dual_release_then_return_to_single_wheel (test_latest_wheel.TestLatestWheel.test_dual_release_then_return_to_single_wheel) ... ok
+test_install_defaults_to_plugin_and_can_require_both_in_one_call (test_latest_wheel.TestLatestWheel.test_install_defaults_to_plugin_and_can_require_both_in_one_call) ... Verified infer_turbo-0.2.6-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.6
+Verified infer_turbo-0.2.7-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.7
+Verified infer_turbo-0.2.4-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.4
+Installing infer_turbo-0.2.4-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.4
+Verified infer_turbo-0.2.6-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.6
+Installing infer_turbo-0.2.6-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.6
+Installing infer_turbo-0.2.6-py3-none-any.whl, infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl from v0.30.0-infer-turbo-v0.2.6
+ok
+test_install_rejects_bad_pair_before_pip (test_latest_wheel.TestLatestWheel.test_install_rejects_bad_pair_before_pip) ... ok
+test_official_release_replaces_seed_once_even_at_same_version (test_latest_wheel.TestLatestWheel.test_official_release_replaces_seed_once_even_at_same_version) ... ok
+test_reject_path_in_manifest (test_latest_wheel.TestLatestWheel.test_reject_path_in_manifest) ... ok
+test_skip_older_and_unpublished (test_latest_wheel.TestLatestWheel.test_skip_older_and_unpublished) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.025s
+
+OK
+Verified infer_turbo-0.2.6-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.6
+Verified infer_turbo-0.2.4-py3-none-any.whl from v0.30.0-infer-turbo-v0.2.4

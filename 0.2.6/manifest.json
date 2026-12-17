@@ -1,0 +1,30 @@
+{
+  "source": "33ca3f27b46097b300db14b5580f681fe33195d3",
+  "tag": "v0.30.0-infer-turbo-v0.2.6",
+  "version": "0.2.6",
+  "wheels": [
+    {
+      "filename": "infer_turbo-0.2.6-py3-none-any.whl",
+      "sha256": "fef4b76eed8cee9935515881e967077ab7c450c5f030209f266d02108d59b5b2"
+    },
+    {
+      "filename": "infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl",
+      "sha256": "7118f4e4454682ff50facc85c030a3ef8bd39df3d09015d4c92a52094783f59a"
+    }
+  ],
+  "gdn_operators": [
+    "MegaGdnPrefillOp",
+    "MegaGdnMtpDecode",
+    "MegaGdnFullDecode"
+  ],
+  "vllm": "0.30.0",
+  "vllm-ascend": "0.30.0",
+  "platform": "linux_aarch64",
+  "python": "cp312",
+  "checks": {
+    "unit_tests": 53,
+    "release_tests": 8,
+    "bridge_installed": false,
+    "performance_tested": false
+  }
+}
