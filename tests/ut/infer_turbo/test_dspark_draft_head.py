@@ -6,16 +6,20 @@ from unittest.mock import MagicMock, patch
 
 import torch
 
-from infer_turbo.worker import dspark
+from infer_turbo.quantization.lm_head.dspark_draft_head import (
+    _gather_checkpoint_rows,
+    _resolve_target_token_ids,
+    supply_dspark_draft_head,
+)
 
 
-class TestDSparkHead(unittest.TestCase):
+class TestDSparkDraftHead(unittest.TestCase):
     def test_float_rows_are_exact_and_in_draft_order(self):
-        ids = dspark._target_ids(torch.tensor([6, -1, 2, -2], dtype=torch.int32), 4, 7)
+        ids = _resolve_target_token_ids(torch.tensor([6, -1, 2, -2], dtype=torch.int32), 4, 7)
         self.assertEqual(ids.tolist(), [6, 0, 4, 1])
         for dtype in (torch.bfloat16, torch.float16):
             weight = torch.arange(24).view(8, 3).to(dtype)
-            actual = dspark._select_rows(weight, ids, dtype, "FLOAT", None, 32)
+            actual = _gather_checkpoint_rows(weight, ids, dtype, "FLOAT", None, 32)
             self.assertTrue(torch.equal(actual, weight[[6, 0, 4, 1]]))
             weight.zero_()
             self.assertNotEqual(actual.count_nonzero(), 0)
@@ -23,7 +27,7 @@ class TestDSparkHead(unittest.TestCase):
     def test_invalid_mapping(self):
         for offsets in ([0], [[0, 0]], [0.0, 1.0], [0, -1], [-1, 0], [0, 6]):
             with self.subTest(offsets=offsets), self.assertRaisesRegex(ValueError, "d2t"):
-                dspark._target_ids(torch.tensor(offsets), 2, 7)
+                _resolve_target_token_ids(torch.tensor(offsets), 2, 7)
 
     def test_int8_row_scales_across_chunks(self):
         weight = torch.tensor([[4, -6], [-3, 9]], dtype=torch.int8).repeat(1025, 1)
@@ -32,27 +36,27 @@ class TestDSparkHead(unittest.TestCase):
             "weight_offset": torch.zeros((2050, 1)),
         }
         ids = torch.arange(2049, -1, -1)
-        actual = dspark._select_rows(weight, ids, torch.bfloat16, "W8A8_DYNAMIC", aux.get, 32)
+        actual = _gather_checkpoint_rows(weight, ids, torch.bfloat16, "W8A8_DYNAMIC", aux.get, 32)
         expected = torch.tensor([[-6, 18], [2, -3]], dtype=torch.bfloat16).repeat(1025, 1)
         self.assertTrue(torch.equal(actual, expected))
         aux["weight_offset"][0] = 1
         with self.assertRaisesRegex(ValueError, "symmetric"):
-            dspark._select_rows(weight, ids, torch.bfloat16, "W8A8_DYNAMIC", aux.get, 32)
+            _gather_checkpoint_rows(weight, ids, torch.bfloat16, "W8A8_DYNAMIC", aux.get, 32)
         with self.assertRaisesRegex(ValueError, "Unsupported"):
-            dspark._select_rows(weight, ids, torch.bfloat16, None, aux.get, 32)
+            _gather_checkpoint_rows(weight, ids, torch.bfloat16, None, aux.get, 32)
 
     def test_mxfp8_row_and_group_scales(self):
         weight = torch.tensor([1.0, -2.0, 3.0]).view(3, 1).repeat(1, 67).to(torch.float8_e4m3fn)
         scale = torch.tensor([[126, 127, 128], [128, 127, 126], [129, 128, 127]], dtype=torch.uint8)
         ids = torch.tensor([2, 0])
-        actual = dspark._select_rows(weight, ids, torch.float16, "W8A8_MXFP8", lambda _: scale, 32)
+        actual = _gather_checkpoint_rows(weight, ids, torch.float16, "W8A8_MXFP8", lambda _: scale, 32)
         expected = torch.tensor([[12] * 32 + [6] * 32 + [3] * 3, [0.5] * 32 + [1] * 32 + [2] * 3])
         self.assertTrue(torch.equal(actual, expected.half()))
         with self.assertRaisesRegex(ValueError, "E8M0"):
-            dspark._select_rows(weight, ids, torch.float16, "W8A8_MXFP8", lambda _: scale.T, 64)
+            _gather_checkpoint_rows(weight, ids, torch.float16, "W8A8_MXFP8", lambda _: scale.T, 64)
 
 
-class TestDSparkLoadOrder(unittest.TestCase):
+class TestDSparkDraftHeadLoadOrder(unittest.TestCase):
     def setUp(self):
         class Draft:
             draft_id_to_target_id = torch.zeros(2, dtype=torch.long)
@@ -104,7 +108,7 @@ class TestDSparkLoadOrder(unittest.TestCase):
     def test_prune_before_first_yield_without_rereading_target(self):
         weight = torch.arange(21, dtype=torch.bfloat16).view(7, 3)
         reference = weight[[6, 0]]
-        with dspark.supply_dspark_head(self.config):
+        with supply_dspark_draft_head(self.config):
             self.load_target(weight)
             self.loader.weights = [("d2t", self.d2t)]
             result = dict(self.loader.get_all_weights(None, self.draft))
@@ -112,7 +116,7 @@ class TestDSparkLoadOrder(unittest.TestCase):
             self.open.assert_called_once_with("draft.safetensors", framework="pt", device="cpu")
 
     def test_changed_mapping_rejected(self):
-        with dspark.supply_dspark_head(self.config):
+        with supply_dspark_draft_head(self.config):
             self.load_target(torch.ones(7, 3, dtype=torch.float16))
             self.loader.weights = [("d2t", torch.tensor([0, 1]))]
             with self.assertRaisesRegex(ValueError, "d2t changed"):
@@ -120,20 +124,20 @@ class TestDSparkLoadOrder(unittest.TestCase):
 
     def test_missing_mapping_leaves_upstream_validation_in_place(self):
         self.find.side_effect = [KeyError(), KeyError()]
-        with dspark.supply_dspark_head(self.config):
+        with supply_dspark_draft_head(self.config):
             self.load_target(torch.ones(7, 3, dtype=torch.bfloat16))
             self.loader.weights = []
             self.assertEqual(list(self.loader.get_all_weights(None, self.draft)), [])
             self.open.assert_not_called()
 
     def test_failed_pruning_restores_loader(self):
-        with self.assertRaisesRegex(ValueError, "global target vocabulary"), dspark.supply_dspark_head(self.config):
+        with self.assertRaisesRegex(ValueError, "global target vocabulary"), supply_dspark_draft_head(self.config):
             self.load_target(torch.ones(4, 3, dtype=torch.bfloat16))
         self.assertIs(type(self.loader).get_all_weights, self.original)
 
     def test_own_head_in_another_shard_skips_pruning(self):
         self.find.side_effect = [("second.safetensors", "lm_head.weight")]
-        with dspark.supply_dspark_head(self.config):
+        with supply_dspark_draft_head(self.config):
             self.load_target(torch.ones(7, 3, dtype=torch.float16))
             self.open.assert_not_called()
             own = torch.ones(2, 3)
@@ -141,7 +145,7 @@ class TestDSparkLoadOrder(unittest.TestCase):
             self.assertIs(dict(self.loader.get_all_weights(None, self.draft))["lm_head.weight"], own)
 
     def test_full_vocab_and_prequantized_target_skip_early_read(self):
-        with dspark.supply_dspark_head(self.config):
+        with supply_dspark_draft_head(self.config):
             self.load_target(torch.ones(7, 3, dtype=torch.int8))
             self.config.speculative_config.draft_model_config.hf_config.draft_vocab_size = 7
             self.load_target(torch.ones(7, 3, dtype=torch.bfloat16))
@@ -150,8 +154,10 @@ class TestDSparkLoadOrder(unittest.TestCase):
     def test_only_missing_reduced_draft_head_and_restore_on_error(self):
         config, loader, draft, tag = self.config, self.loader, self.draft, self.tag
         d2t, own, derived = torch.tensor([3, 5]), torch.ones(2, 3), torch.zeros(2, 3)
-        with patch.object(dspark, "_derive_head", return_value=derived) as build:
-            with self.assertRaisesRegex(RuntimeError, "test failure"), dspark.supply_dspark_head(config):
+        with patch(
+            "infer_turbo.quantization.lm_head.dspark_draft_head._derive_draft_head", return_value=derived
+        ) as build:
+            with self.assertRaisesRegex(RuntimeError, "test failure"), supply_dspark_draft_head(config):
                 loader.weights = [("d2t", d2t), ("lm_head.weight", own)]
                 self.assertIs(dict(loader.get_all_weights(None, draft))["lm_head.weight"], own)
                 loader.weights = []

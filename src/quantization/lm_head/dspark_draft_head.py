@@ -10,7 +10,7 @@ _FLOAT_DTYPES = (torch.float16, torch.bfloat16)
 _HEAD_NAMES = ("language_model.lm_head.weight", "lm_head.weight", "language_model.head.weight", "head.weight")
 
 
-def _target_ids(d2t, draft_size, target_size):
+def _resolve_target_token_ids(d2t, draft_size, target_size):
     if d2t.shape != (draft_size,) or d2t.dtype not in (torch.int32, torch.int64):
         raise ValueError("DSpark d2t must have one integer offset per draft token.")
     offsets = d2t.to(device="cpu", dtype=torch.long)
@@ -61,7 +61,7 @@ def _prune_before_quantization(config, name, weight):
     if weight.ndim != 2 or weight.shape[0] < target_size:
         raise ValueError("DSpark pruning requires the global target vocabulary.")
     with safe_open(path, framework="pt", device="cpu") as shard:
-        ids = _target_ids(shard.get_tensor(key), draft_size, target_size)
+        ids = _resolve_target_token_ids(shard.get_tensor(key), draft_size, target_size)
     # index_select gives the draft separate storage. Keep no reference to the
     # target checkpoint tensor after the upstream loader has consumed it.
     head = weight.detach().index_select(0, ids.to(weight.device)).cpu()
@@ -71,7 +71,7 @@ def _prune_before_quantization(config, name, weight):
     return ids, head
 
 
-def _select_rows(weight, ids, dtype, recipe, read_aux, group_size):
+def _gather_checkpoint_rows(weight, ids, dtype, recipe, read_aux, group_size):
     """Read logical checkpoint rows before Ascend transposes or packs them."""
     if weight.dtype in _FLOAT_DTYPES and recipe in (None, "FLOAT"):
         return weight.index_select(0, ids).to(dtype)
@@ -109,8 +109,8 @@ def _select_rows(weight, ids, dtype, recipe, read_aux, group_size):
     return result
 
 
-def _derive_head(config, draft, d2t, prepared):
-    ids = _target_ids(d2t, draft.lm_head.org_vocab_size, draft.target_vocab_size)
+def _derive_draft_head(config, draft, d2t, prepared):
+    ids = _resolve_target_token_ids(d2t, draft.lm_head.org_vocab_size, draft.target_vocab_size)
     dtype = draft.lm_head.weight.dtype
     if dtype not in _FLOAT_DTYPES:
         raise ValueError("DSpark requires a float16 or bfloat16 draft head.")
@@ -148,14 +148,14 @@ def _derive_head(config, draft, d2t, prepared):
     def read_aux(suffix):
         return read((f"{prefix}.{suffix}",))[1]
 
-    head = _select_rows(weight, ids, dtype, recipe, read_aux, metadata.get("group_size", 32))
+    head = _gather_checkpoint_rows(weight, ids, dtype, recipe, read_aux, metadata.get("group_size", 32))
     init_logger(__name__).info_once(
         "infer_turbo derived %d DSpark draft rows from %s (%s) as %s.", ids.numel(), key, recipe or "FLOAT", dtype
     )
     return head
 
 
-def _with_draft_head(weights, config, draft, prepared):
+def _inject_missing_draft_head(weights, config, draft, prepared):
     # Inspect the actual stream. A draft can carry its own head after d2t.
     d2t = None
     has_head = False
@@ -168,11 +168,11 @@ def _with_draft_head(weights, config, draft, prepared):
     if not has_head and d2t is not None:
         # Yield a global draft tensor. The standard vocab loader performs TP
         # slicing and padding once, using the draft's own shard indices.
-        yield "lm_head.weight", _derive_head(config, draft, d2t, prepared)
+        yield "lm_head.weight", _derive_draft_head(config, draft, d2t, prepared)
 
 
 @contextmanager
-def supply_dspark_head(config):
+def supply_dspark_draft_head(config):
     if getattr(getattr(config, "speculative_config", None), "method", None) != "dspark":
         yield
         return
@@ -207,7 +207,7 @@ def supply_dspark_head(config):
             and 0 < model.lm_head.org_vocab_size < model.target_vocab_size
         ):
             cached, prepared = prepared, None
-            return _with_draft_head(weights, config, model, cached)
+            return _inject_missing_draft_head(weights, config, model, cached)
         return weights
 
     DefaultModelLoader.get_all_weights = get_all_weights
