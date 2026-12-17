@@ -24,12 +24,11 @@ VLLM_USE_V2_MODEL_RUNNER=1 vllm serve /path/to/model \
 
 启用 `lm_head_quantization` 后，若 Qwen3 DSpark 草稿的输出词表小于目标词表，checkpoint 提供 `d2t` 但缺少 `lm_head.weight`，插件会在草稿校验前补入独立的浮点头。已有草稿头和全词表共享逻辑保持原样。可在日志中查找 `infer_turbo derived`。
 
-使用默认加载器和本地 safetensors 目录。草稿第 `i` 行取自目标 checkpoint 的第 `i + d2t[i]` 行，映射必须唯一且落在目标逻辑词表内。每个 worker 在 CPU 上生成全局草稿头，交给原词表加载器切分和补零。以 64,000 行、隐藏维度 5,120 和 BF16 为例，每个 worker 加载时需要约 625 MiB 的草稿头临时空间，另计文件映射、格式转换和分块计算的开销。
+使用默认加载器和本地 safetensors 目录。草稿第 `i` 行取自目标 checkpoint 的第 `i + d2t[i]` 行，映射必须唯一且落在目标逻辑词表内。每个 worker 在 CPU 上生成全局草稿头，交给原词表加载器切分和补零。以 64,000 行、隐藏维度 5,120 和 BF16 为例，每个 worker 加载时需要约 625 MiB 的草稿头临时空间，另计文件映射和格式转换的开销。
 
-- 在线量化时，插件先检查本地草稿 checkpoint 是否自带头。若需派生，则预读 `d2t`，在默认加载器将目标 BF16 或 FP16 权重交给 TP 切分及量化前完成剪枝。加载草稿时再次核对映射，注入已剪枝的浮点头。此路径无需重新打开目标权重文件，也不涉及反量化。日志中的 `before target quantization` 应先于目标头量化完成日志。
-- 提前剪枝识别 `lm_head.weight`、`head.weight` 以及两者带 `language_model.` 前缀的形式。若未能预读映射或未经过全局目标权重流，草稿加载时仍可从本地目标 checkpoint 派生。
-- ModelSlim 预量化头仅支持对称逐行 `W8A8_DYNAMIC`（零 offset）和 `W8A8_MXFP8`（E4M3FN 权重、每组 32 个值、未打包的 uint8 E8M0 scale）。只对选中行做分块反量化，结果可能与量化前的浮点头有差异。
-- 要求两侧隐藏维度及坐标系一致。若使用 QuaRot、其他预量化布局或自定义加载器，请在草稿 checkpoint 中提供匹配的独立头。关闭插件会恢复上游缺头校验。
+- 在线量化时，插件先检查本地草稿 checkpoint 是否自带头。若需派生，则预读 `d2t`，在默认加载器将目标 BF16 或 FP16 权重交给 TP 切分及量化前完成剪枝。加载草稿时再次核对映射，注入已剪枝的浮点头，无需重新打开目标权重文件。日志中的 `before target quantization` 应先于目标头量化完成日志。
+- 提前剪枝识别 `lm_head.weight`、`head.weight` 以及两者带 `language_model.` 前缀的形式。若未能提前剪枝，草稿加载时仍可从本地目标 checkpoint 的 BF16 或 FP16 输出头取行。
+- 派生要求两侧隐藏维度及坐标系一致。若目标 checkpoint 的输出头已量化，或使用 QuaRot，请在草稿 checkpoint 中提供匹配的 `lm_head.weight`。关闭插件会恢复上游缺头校验。
 
 ## 验证与回滚
 

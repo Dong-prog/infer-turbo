@@ -71,44 +71,6 @@ def _prune_before_quantization(config, name, weight):
     return ids, head
 
 
-def _gather_checkpoint_rows(weight, ids, dtype, recipe, read_aux, group_size):
-    """Read logical checkpoint rows before Ascend transposes or packs them."""
-    if weight.dtype in _FLOAT_DTYPES and recipe in (None, "FLOAT"):
-        return weight.index_select(0, ids).to(dtype)
-
-    vocab, hidden = weight.shape
-    if recipe == "W8A8_DYNAMIC" and weight.dtype == torch.int8:
-        scale, offset = read_aux("weight_scale"), read_aux("weight_offset")
-        if (
-            scale.shape not in ((vocab,), (vocab, 1))
-            or offset.shape != scale.shape
-            or not scale.is_floating_point()
-            or offset.index_select(0, ids).count_nonzero()
-        ):
-            raise ValueError("DSpark requires symmetric per-row W8A8_DYNAMIC weights.")
-        scale = scale.view(vocab, 1)
-    elif recipe == "W8A8_MXFP8" and weight.dtype == torch.float8_e4m3fn:
-        scale = read_aux("weight_scale")
-        if group_size != 32 or scale.dtype != torch.uint8 or scale.shape != (vocab, (hidden + 31) // 32):
-            raise ValueError("DSpark requires unpacked E8M0 scales per group of 32 MXFP8 values.")
-    else:
-        raise ValueError(f"Unsupported DSpark target head {recipe!r} ({weight.dtype}). Supply draft lm_head.weight.")
-
-    result = torch.empty((ids.numel(), hidden), dtype=dtype, device="cpu")
-    for start in range(0, ids.numel(), 2048):
-        rows = ids[start : start + 2048]
-        factors = scale.index_select(0, rows)
-        if recipe == "W8A8_MXFP8":
-            factors = factors.view(torch.float8_e8m0fnu).float().repeat_interleave(group_size, dim=1)[:, :hidden]
-        # Index bytes so CPU kernels need no float8 index_select implementation.
-        values = weight.view(torch.uint8).index_select(0, rows).view(weight.dtype)
-        decoded = (values.float() * factors.float()).to(dtype)
-        if not decoded.isfinite().all():
-            raise ValueError("Invalid dequantized DSpark head rows.")
-        result[start : start + rows.numel()].copy_(decoded)
-    return result
-
-
 def _derive_draft_head(config, draft, d2t, prepared):
     ids = _resolve_target_token_ids(d2t, draft.lm_head.org_vocab_size, draft.target_vocab_size)
     dtype = draft.lm_head.weight.dtype
@@ -122,8 +84,7 @@ def _derive_draft_head(config, draft, d2t, prepared):
             raise ValueError("Incompatible DSpark target and draft head dimensions.")
         return head.to(dtype)
 
-    # Prequantized checkpoints and loaders without a global floating-point
-    # target tensor still need the checkpoint path.
+    # The loader may not have exposed the global floating-point tensor.
     from safetensors import safe_open
     from vllm.logger import init_logger
     from vllm_ascend.models.llama_eagle3 import _find_safetensors_weight
@@ -131,27 +92,19 @@ def _derive_draft_head(config, draft, d2t, prepared):
 
     if get_rotation_path(config) is not None:
         raise ValueError("QuaRot requires a DSpark head in the draft hidden basis. Supply draft lm_head.weight.")
-    root = Path(config.model_config.model)
-
-    def read(names):
-        path, name = _find_safetensors_weight(root, names)
-        with safe_open(path, framework="pt", device="cpu") as shard:
-            return name, shard.get_tensor(name)
-
-    key, weight = read(_HEAD_NAMES)
-    if weight.ndim != 2 or weight.shape[0] < draft.target_vocab_size or weight.shape[1] != draft.lm_head.embedding_dim:
-        raise ValueError("Incompatible DSpark target and draft head dimensions or draft dtype.")
-    prefix = key.removesuffix(".weight")
-    metadata = getattr(config.quant_config, "quant_description", None) or {}
-    recipe = metadata.get(key, metadata.get(prefix))
-
-    def read_aux(suffix):
-        return read((f"{prefix}.{suffix}",))[1]
-
-    head = _gather_checkpoint_rows(weight, ids, dtype, recipe, read_aux, metadata.get("group_size", 32))
-    init_logger(__name__).info_once(
-        "infer_turbo derived %d DSpark draft rows from %s (%s) as %s.", ids.numel(), key, recipe or "FLOAT", dtype
-    )
+    path, key = _find_safetensors_weight(Path(config.model_config.model), _HEAD_NAMES)
+    with safe_open(path, framework="pt", device="cpu") as shard:
+        weight = shard.get_tensor(key)
+        if weight.dtype not in _FLOAT_DTYPES:
+            raise ValueError("DSpark pruning requires a float16 or bfloat16 target head. Supply draft lm_head.weight.")
+        if (
+            weight.ndim != 2
+            or weight.shape[0] < draft.target_vocab_size
+            or weight.shape[1] != draft.lm_head.embedding_dim
+        ):
+            raise ValueError("Incompatible DSpark target and draft head dimensions.")
+        head = weight.index_select(0, ids).to(dtype)
+    init_logger(__name__).info_once("infer_turbo derived %d DSpark draft rows from %s.", ids.numel(), key)
     return head
 
 
