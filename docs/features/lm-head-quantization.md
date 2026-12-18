@@ -20,6 +20,16 @@ VLLM_USE_V2_MODEL_RUNNER=1 vllm serve /path/to/model \
 - 在线转换要求 LM head 与输入词嵌入使用独立权重。Runner V1、Atlas 310P、Xlite 和自定义 worker 会拒绝启用。
 - 独立加载的 draft head 沿用其 checkpoint 方法。如果投机解码加载器把目标模型的 head 共享给 draft，两者使用同一个量化 head。
 
+## DSpark 缩减词表
+
+启用 `lm_head_quantization` 后，若 Qwen3 DSpark 草稿的输出词表小于目标词表，checkpoint 提供 `d2t` 但缺少 `lm_head.weight`，插件会在草稿校验前补入独立的浮点头。已有草稿头和全词表共享逻辑保持原样。可在日志中查找 `infer_turbo derived`。
+
+使用默认加载器和本地 safetensors 目录。草稿第 `i` 行取自目标 checkpoint 的第 `i + d2t[i]` 行，映射必须唯一且落在目标逻辑词表内。每个 worker 在 CPU 上生成全局草稿头，交给原词表加载器切分和补零。以 64,000 行、隐藏维度 5,120 和 BF16 为例，每个 worker 加载时需要约 625 MiB 的草稿头临时空间，另计文件映射和格式转换的开销。
+
+- 在线量化时，插件先检查本地草稿 checkpoint 是否自带头。若需派生，则预读 `d2t`，在默认加载器将目标 BF16 或 FP16 权重交给 TP 切分及量化前完成剪枝。加载草稿时再次核对映射，注入已剪枝的浮点头，无需重新打开目标权重文件。日志中的 `before target quantization` 应先于目标头量化完成日志。
+- 提前剪枝识别 `lm_head.weight`、`head.weight` 以及两者带 `language_model.` 前缀的形式。若未能提前剪枝，草稿加载时仍可从本地目标 checkpoint 的 BF16 或 FP16 输出头取行。
+- 派生要求两侧隐藏维度及坐标系一致。若目标 checkpoint 的输出头已量化，或使用 QuaRot，请在草稿 checkpoint 中提供匹配的 `lm_head.weight`。关闭插件会恢复上游缺头校验。
+
 ## 验证与回滚
 
 在 worker 日志中查找 `infer_turbo quantized target LM head weights online with INT8` 或 `MXFP8`。这表示权重后处理已完成。若使用了预量化 checkpoint 的 head，依照原 checkpoint 方法核对。用 NPU profiler 确认 logits 投影执行 `npu_dynamic_quant` 或 `npu_dynamic_mx_quant` 及 `npu_quant_matmul`。

@@ -1,5 +1,7 @@
 # infer-ops 接入指南
 
+使用 [0.2.6 正式版双包](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.6)时请参阅 [GDN 安装说明](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md)。本页描述 main 源码中的完整算子集。
+
 适用于本仓库 main 源码、vLLM 和 vLLM Ascend 0.30.0、Ascend 910B（A2）。对照 infer-ops 算子目录（提交 `a590dfd4fa2026d784ec7f660fb7e039b9468ab7`）接入 24 个编译算子。七个领域独立控制，默认全部关闭。开启一个领域只允许匹配的调用走新路径，单个模型通常只命中其中一部分。
 
 ## 安装和启用
