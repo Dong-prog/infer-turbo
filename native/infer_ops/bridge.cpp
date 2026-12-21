@@ -35,12 +35,8 @@ public:
     }
     // Keep the library mapped until process exit for queued work and ACL graphs.
     void run(const std::string& name, const std::vector<Tensor>& tensors,
-             double /*value*/, int64_t count, int64_t /*second*/) {
-        // Keep Vendor.run's positional API, but only resolve the two GDN kernels.
-        const bool decode = name == "MegaGdnDecode";
-        TORCH_CHECK((decode && tensors.size() == 14) || (name == "MegaChunkGdn" && tensors.size() == 22),
-                    "Unsupported infer-ops GDN signature: ", name);
-        TORCH_CHECK(tensors[0].device().type() == c10::DeviceType::PrivateUse1);
+             double value, int64_t first, int64_t second) {
+        TORCH_CHECK(!tensors.empty() && tensors[0].device().type() == c10::DeviceType::PrivateUse1);
         const auto device = tensors[0].device();
         c10::DeviceGuard guard(device);
         auto refs = std::make_shared<Descriptors>();
@@ -48,14 +44,23 @@ public:
         for (const auto& x : tensors) {
             TORCH_CHECK(x.device() == device && x.is_contiguous() && x.numel() > 0);
             auto format = at_npu::native::get_npu_format(x);
-            TORCH_CHECK(format == ACL_FORMAT_ND || format == ACL_FORMAT_NCHW, "Expected ND tensor");
+            const bool nz = name == "XllmFusedMoeDecode" && (t.size() == 3 || t.size() == 4);
+            auto shape = x.sizes().vec();
+            if (nz) {
+                TORCH_CHECK(format == ACL_FORMAT_FRACTAL_NZ && x.dim() == 3 && x.storage_offset() == 0
+                            && x.size(1) % 16 == 0 && x.size(2) % 16 == 0);
+                shape = {x.size(0), x.size(2) / 16, x.size(1) / 16, 16, 16};
+            } else {
+                TORCH_CHECK(format == ACL_FORMAT_ND || format == ACL_FORMAT_NCHW, "Expected ND tensor");
+            }
             auto* desc = aclCreateTensor(x.sizes().data(), x.dim(), dtype(x), x.strides().data(), 0,
-                                         ACL_FORMAT_ND, x.sizes().data(), x.dim(), x.data_ptr());
+                                         nz ? ACL_FORMAT_FRACTAL_NZ : ACL_FORMAT_ND,
+                                         shape.data(), shape.size(), x.data_ptr());
             TORCH_CHECK(desc, "aclCreateTensor failed");
             refs->emplace_back(desc, aclDestroyTensor);
             t.push_back(desc);
         }
-        const std::string op = decode ? "aclnnMegaGdnDecode" : "aclnnMegaChunkGdn";
+        const std::string op = "aclnn" + name;
         auto execute = reinterpret_cast<Execute>(dlsym(handle, op.c_str()));
         auto* query = dlsym(handle, (op + "GetWorkspaceSize").c_str());
         TORCH_CHECK(execute && query, "Missing ", op);
@@ -66,15 +71,35 @@ public:
             auto status = reinterpret_cast<Query>(query)(args..., &bytes, &executor);
             TORCH_CHECK(status == 0, op, " query failed: ", status);
         };
-        if (decode) {
-            // The convolution and SSM state outputs alias their input banks.
+        const aclTensor* none = nullptr;
+        if ((name == "XllmSplitBa" || name == "XllmMoeGatingTopk8") && t.size() == 3) {
+            prepare(t[0], t[1], t[2]);
+        } else if (name == "XllmSplitQkvzba" && t.size() == 5) {
+            prepare(t[0], t[1], t[2], t[3], t[4]);
+        } else if (name == "XllmGammaAddRmsNorm" && t.size() == 5) {
+            prepare(t[0], t[1], t[2], value, t[3], t[4]);
+        } else if (name == "XllmMoeCombineSharedGate" && t.size() == 4) {
+            prepare(t[0], t[1], t[2], none, none, none, t[3]);
+        } else if (name == "XllmSplitQkvRmsnormMrope" && t.size() == 9) {
+            prepare(t[0], t[1], t[2], t[3], t[4], value, first, second, t[5], t[6], t[7], t[8]);
+        } else if (name == "CascadeFlashDecode" && t.size() == 6) {
+            prepare(t[0], t[1], t[2], t[3], t[4], none, value, int64_t{0}, int64_t{1}, t[5]);
+        } else if (name == "XllmLseMergeBshTnd" && t.size() == 5) {
+            prepare(t[0], t[1], t[2], t[3], none, t[4]);
+        } else if (name == "XllmMoeSwigluGating" && t.size() == 4) {
+            prepare(t[0], int64_t{0}, int64_t{256}, t[1], t[2], t[3]);
+        } else if (name == "XllmFusedMoeDecode" && t.size() == 6) {
+            prepare(t[0], t[1], t[2], t[3], t[4], none, none, int64_t{0}, int64_t{256}, t[5]);
+        } else if (name == "MegaGdnDecode" && t.size() == 14) {
             prepare(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11],
                     true, t[12], t[5], t[8], t[13]);
-        } else {
+        } else if (name == "MegaChunkGdn" && t.size() == 22) {
             auto out = [&](size_t i) { return const_cast<aclTensor*>(t.at(i)); };
-            prepare(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], count, true,
+            prepare(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], first, true,
                     out(10), out(11), out(12), out(13), out(14), out(15), out(16), out(17), out(18),
                     out(19), out(20), out(21));
+        } else {
+            TORCH_CHECK(false, "Unsupported infer-ops signature: ", name);
         }
         auto workspace = at::empty({static_cast<int64_t>(bytes)}, tensors[0].options().dtype(at::kByte));
         auto* ptr = bytes ? workspace.data_ptr() : nullptr;

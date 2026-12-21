@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check the GDN-only backport using mocked worker and platform boundaries."""
+"""Check GDN provider selection alongside the other infer-ops domains."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 from infer_turbo import plugin, qwen_ops
-from infer_turbo.infer_ops import runtime
+from infer_turbo.infer_ops import extra, runtime
 
 
 LEGACY = "INFER_TURBO_ENABLE_MEGA_GDN"
@@ -22,10 +22,8 @@ class TestGdnRegistration(unittest.TestCase):
             pass
 
         utils = NS(adapt_patch=original)
-        other = {f"INFER_TURBO_ENABLE_INFER_OPS_{s}": "1"
-                 for s in ("ATTENTION", "MOE", "QUANT", "DSPARK", "SPLIT", "COMM_NORM")}
         for flag in (None, "0", "true", "2"):
-            flags = dict(other)
+            flags = {"INFER_TURBO_ENABLE_INFER_OPS_UNKNOWN": "1"}
             if flag is not None:
                 flags[GDN] = flag
             with self.subTest(flag=flag), patch.dict(os.environ, flags, clear=True), patch.dict(
@@ -66,18 +64,34 @@ class TestGdnRegistration(unittest.TestCase):
                     new.assert_not_called()
                 utils.adapt_patch()
                 utils.adapt_patch()
+                if gdn:
+                    new.assert_called_once_with(frozenset({"GDN"}), qwen)
+                else:
+                    new.assert_not_called()
                 if legacy:
                     old.assert_called_once_with(qwen)
-                    new.assert_not_called()
                     self.assertEqual(ops, ["vllm::infer_turbo_mega_gdn"])
                 elif gdn:
-                    new.assert_called_once_with(qwen)
                     old.assert_not_called()
                     self.assertEqual(ops, ["vllm::infer_turbo_paged_gdn"])
                 else:
                     old.assert_not_called()
-                    new.assert_not_called()
                     self.assertEqual(ops, [])
+
+    def test_legacy_gdn_skips_only_the_gdn_domain(self):
+        qwen, gdn, dspark = NS(), Mock(), Mock()
+        modules = {
+            "vllm_ascend.device.device_config": NS(get_ascend_device_type=lambda: "A2"),
+            "vllm_ascend.device.hardware": NS(AscendDeviceType=NS(A2="A2")),
+            "infer_turbo.infer_ops.gdn": NS(install_gdn=gdn),
+            "infer_turbo.infer_ops.dspark": NS(install_dspark=dspark),
+        }
+        with patch.dict(os.environ, {LEGACY: "1"}), patch.dict(sys.modules, modules), patch.object(
+            runtime, "Provider"
+        ) as provider:
+            runtime.install({"GDN", "DSPARK"}, qwen)
+            gdn.assert_not_called()
+            dspark.assert_called_once_with(provider.return_value)
 
     def test_worker_ignores_missing_runtime_and_non_a2_device(self):
         for device, available in (("A3", True), ("A2", False), ("A2", True)):
@@ -92,7 +106,8 @@ class TestGdnRegistration(unittest.TestCase):
             with self.subTest(device=device, available=available), patch.dict(
                 sys.modules, modules
             ), patch.object(runtime, "Provider", provider):
-                runtime.install(qwen)
+                with patch.dict(os.environ, {LEGACY: "0"}):
+                    runtime.install({"GDN"}, qwen)
                 if device != "A2":
                     provider.assert_not_called()
                 if device == "A2" and available:
@@ -102,4 +117,4 @@ class TestGdnRegistration(unittest.TestCase):
 
     def test_missing_optional_bridge_keeps_paged_provider(self):
         with patch.dict(sys.modules, {"infer_turbo_aclnn": None}):
-            self.assertIsNone(runtime.vendor_for(NS(path="unused")))
+            self.assertIsNone(extra.vendor_for(NS(path="unused")))

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Optional ACLNN bindings for MegaGdnDecode and MegaChunkGdn."""
+"""Optional ACLNN bindings for kernels without infer_ops Python exports."""
 
 import os
 from importlib.util import find_spec
@@ -12,7 +12,7 @@ npu = Path(find_spec("torch_npu").origin).parent
 cann = Path(os.environ["ASCEND_HOME_PATH"])
 setup(
     name="infer-turbo-aclnn",
-    version="0.1.0+gdn",
+    version="0.1.0",
     ext_modules=[
         CppExtension(
             "infer_turbo_aclnn",

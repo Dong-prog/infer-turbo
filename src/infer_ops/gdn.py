@@ -4,7 +4,7 @@
 import torch
 from infer_turbo.ops.mega_gdn import _prefill_buffers, project_gdn, run_paged_gdn
 
-from .runtime import bf16, dynamic, hook, vendor_for
+from .runtime import bf16, dynamic, hook
 
 
 def supported(layer, cfg):
@@ -233,6 +233,7 @@ def install_gdn(provider, qwen):
 
     if not all(provider.has(op) for op in ("MegaGdnMtpDecode", "MegaGdnPrefillOp")):
         return
+    from .extra import vendor_for
     from .standalone import dense_decode, install_chunk
 
     gdn.initialize(provider.path)

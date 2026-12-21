@@ -8,7 +8,8 @@ from unittest.mock import patch
 import torch
 import torch.nn.functional as F
 import torch_npu  # noqa: F401
-from infer_turbo.infer_ops.runtime import Provider, vendor_for
+from infer_turbo.infer_ops.extra import vendor_for
+from infer_turbo.infer_ops.runtime import Provider
 
 
 def rand(*shape):

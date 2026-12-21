@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Run with xllm_ops by default or select infer_ops on A2."""
+"""Run with xllm_ops by default or select the infer_ops provider on A2."""
 import os
 import unittest
 from types import SimpleNamespace as NS
@@ -12,20 +12,18 @@ from infer_turbo.ops.mega_gdn import _prefill_buffers, _prepare_device, run_page
 
 class TestMegaGDNPagedNPU(unittest.TestCase):
     def test_prefill_to_ragged_spec_decode(self):
-        use_infer_ops = os.getenv("INFER_TURBO_ENABLE_INFER_OPS_GDN") == "1"
         dtypes = (torch.bfloat16, torch.float32)
-        if use_infer_ops:
+        if os.getenv("INFER_TURBO_ENABLE_INFER_OPS_GDN") == "1":
             dtypes += (torch.float16,)
         for dtype in dtypes:
             with self.subTest(ssm_dtype=dtype):
-                self.check_prefill_to_decode(dtype, use_infer_ops)
+                self.check_prefill_to_decode(dtype)
 
-    def check_prefill_to_decode(self, ssm_dtype, use_infer_ops):
+    def check_prefill_to_decode(self, ssm_dtype):
         import torch_npu  # noqa: F401
-
+        use_infer_ops = os.getenv("INFER_TURBO_ENABLE_INFER_OPS_GDN") == "1"
         if use_infer_ops:
             from infer_ops.ops import gdn
-
             ops = gdn
         else:
             import xllm_ops as ops
@@ -84,7 +82,7 @@ class TestMegaGDNPagedNPU(unittest.TestCase):
                      prefill_state_indices=i32([5]), prefill_has_initial_state=i32([0]).bool(),
                      prefill_query_start_loc=i32([0, 6]),
                      non_spec_prefill_metadata=NS(chunk=NS(cu_seqlens_host=(0, 6))))
-        buffers = _prefill_buffers(out.device, torch.npu.current_stream(out.device), 1024, channels, nv)
+        buffers = None if use_infer_ops else _prefill_buffers(out.device, torch.npu.current_stream(out.device), 1024, channels, nv)
         run_paged_gdn(ops, prefill, tuple(t[:6] for t in inputs), state, out[:6], buffers)
         torch.testing.assert_close(ssm[5].cpu().float(), states[5], rtol=0.04, atol=0.015)
         # Read checkpoint 5, write two successive states to pages 5 and 2.

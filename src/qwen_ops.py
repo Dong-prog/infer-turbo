@@ -5,6 +5,8 @@ import os
 import sys
 from functools import wraps
 
+from infer_turbo.infer_ops import enabled_domains
+
 
 def _install_adn_qbmm():
     try:
@@ -36,8 +38,8 @@ def register_worker_ops():
     qbmm = os.environ.get("INFER_TURBO_ENABLE_ADN_QBMM") == "1"
     mrope = os.environ.get("INFER_TURBO_ENABLE_ADN_MROPE") == "1"
     mega_gdn = os.environ.get("INFER_TURBO_ENABLE_MEGA_GDN") == "1"
-    infer_gdn = os.environ.get("INFER_TURBO_ENABLE_INFER_OPS_GDN") == "1"
-    if not (qbmm or mrope or mega_gdn or infer_gdn):
+    domains = enabled_domains()
+    if not (qbmm or mrope or mega_gdn or domains):
         return
 
     from vllm_ascend import utils
@@ -52,24 +54,22 @@ def register_worker_ops():
         nonlocal installed
         if installed:
             return
+        installed = True
         if qbmm:
             _install_adn_qbmm()
 
         # Ascend selects the Qwen patch according to the worker's hardware profile.
         qwen_patch = sys.modules.get("vllm_ascend.patch.worker.patch_qwen3_5")
-        if qwen_patch is None:
-            return
-        if mega_gdn:
+        if qwen_patch is not None and mega_gdn:
             from infer_turbo.ops.mega_gdn import install_mega_gdn
 
             install_mega_gdn(qwen_patch)
-        elif infer_gdn:
+        if qwen_patch is not None and mrope:
+            _install_adn_mrope(qwen_patch)
+        if domains:
             from infer_turbo.infer_ops.runtime import install
 
-            install(qwen_patch)
-        if mrope:
-            _install_adn_mrope(qwen_patch)
-        installed = True
+            install(domains, qwen_patch)
 
     @wraps(original)
     def adapt_patch(is_global_patch=False):

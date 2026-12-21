@@ -246,7 +246,11 @@ def project_gdn(self, hidden_states):
     else:
         packed, _ = self.in_proj_qkvz(hidden_states)
         ba, _ = self.in_proj_ba(hidden_states)
-        if self.gqa_interleaved_layout:
+        split = getattr(self, "_turbo_split", None)
+        parts = split(packed, ba) if split is not None else None
+        if parts is not None:
+            qkv, z, b, a = parts
+        elif self.gqa_interleaved_layout:
             from vllm_ascend.ops.triton.fla.fused_qkvzba_split_reshape import fused_qkvzba_split_reshape_cat
 
             qkv, z, b, a = fused_qkvzba_split_reshape_cat(
