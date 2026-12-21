@@ -2,7 +2,9 @@
 
 ## infer-ops 验证
 
-[`main` 的特性列表](../README.md#infer-ops-算子)列出了 7 个领域的独立开关。[接入指南](../docs/features/infer-ops.md#验证与边界)记录 24 个算子的单卡、分页和多卡测试范围。
+本页保留各次测试的原始版本与负载。部署 0.2.7 时请按[验收步骤](../docs/releases/0.2.7.md#部署验收)复测。
+
+[0.2.7 的特性列表](../README.md#infer-ops-算子)列出了 7 个领域的独立开关。[接入指南](../docs/features/infer-ops.md#验证与边界)记录 24 个算子的单卡、分页和多卡测试范围。
 
 [Qwen3.6-27B-W8A8 验证报告](../docs/features/infer-ops-validation.md)对比了无插件基线、原接入和优化后的吞吐、时延、显存与输出质量。优化后复测了 S1、S2、S4。[首批算子跟踪](../docs/features/infer-ops-validation.md#首批-prefill-与算子跟踪)显示，三个场景均命中了相同的 6 个 infer-ops 算子。S3、S5 仅有优化前的对照数据。
 

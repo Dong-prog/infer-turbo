@@ -1,20 +1,22 @@
 # infer-ops 接入指南
 
-使用 [0.2.6 正式版双包](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.6)时请参阅 [GDN 安装说明](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md)。本页描述 main 源码中的完整算子集。
+使用 [0.2.6 正式版双包](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.6)时请参阅 [GDN 安装说明](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md)。本页描述 [0.2.7](../releases/0.2.7.md) 的完整算子集。
 
-适用于本仓库 main 源码、vLLM 和 vLLM Ascend 0.30.0、Ascend 910B（A2）。对照 infer-ops 算子目录（提交 `a590dfd4fa2026d784ec7f660fb7e039b9468ab7`）接入 24 个编译算子。七个领域独立控制，默认全部关闭。开启一个领域只允许匹配的调用走新路径，单个模型通常只命中其中一部分。
+适用于 infer-turbo 0.2.7、vLLM 和 vLLM Ascend 0.30.0、Ascend 910B（A2）。对照 infer-ops 算子目录（提交 `a590dfd4fa2026d784ec7f660fb7e039b9468ab7`）接入 24 个编译算子。七个领域独立控制，默认全部关闭。开启一个领域只允许匹配的调用走新路径，单个模型通常只命中其中一部分。
 
 ## 安装和启用
 
-在每个 Worker 的环境中加载 CANN，安装与 Python、PyTorch、torch_npu、CANN 和硬件匹配的 infer-ops wheel。多卡 P2P 需要带 ACLSHMEM 支持的构建。在 infer-turbo 仓库根目录执行以下命令。示例使用 Python 3.12 和 Linux aarch64。
+在每个 Worker 的环境中加载 CANN，安装与 Python、PyTorch、torch_npu、CANN 和硬件匹配的 infer-ops wheel。多卡 P2P 需要带 ACLSHMEM 支持的构建。在解压后的 0.2.7 双包目录内执行以下命令。示例使用 CPython 3.12 和 Linux aarch64。
 
 ```bash
-python -m pip install --no-deps /path/to/infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl
-python -m pip install --no-deps --no-build-isolation ./native/infer_ops
-python -m pip install --no-deps .
+sha256sum -c SHA256SUMS.txt &&
+python -m pip install --no-index --no-deps --force-reinstall \
+  ./infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl ./infer_turbo-0.2.7-py3-none-any.whl
+# 可选，仅需桥接的算子使用
+python -m pip install --no-index --no-deps --no-build-isolation --force-reinstall ./native/infer_ops
 ```
 
-主插件仍为纯 Python wheel。第二步构建独立扩展 `infer-turbo-aclnn`，需要 C++ 编译器、torch_npu 头文件和 `ASCEND_HOME_PATH`。表中标 **桥接** 的 12 个算子通过它调用算子包内的 ACLNN 接口。没有该扩展时，这些入口不安装，其余入口仍可使用。若使用带 SHMEM 的包，建议在启动前把包内动态库目录加入搜索路径，便于加载通信依赖。
+主插件仍为纯 Python wheel。最后一条命令构建独立扩展 `infer-turbo-aclnn`，需要 C++ 编译器、torch_npu 头文件和 `ASCEND_HOME_PATH`。表中标 **桥接** 的 12 个算子通过它调用算子包内的 ACLNN 接口。没有该扩展时，这些入口不安装，其余入口仍可使用。若使用带 SHMEM 的包，建议在启动前把包内动态库目录加入搜索路径，便于加载通信依赖。
 
 ```bash
 export LD_LIBRARY_PATH="$(python -c 'import infer_ops; print(infer_ops.get_shmem_lib_dir())'):${LD_LIBRARY_PATH:-}"
