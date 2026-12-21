@@ -2,7 +2,7 @@
 
 此特性适用于 vLLM / vLLM Ascend 0.30.0 和 Atlas A2，随 infer-turbo 0.2.0 起提供。建议使用 0.2.5 或更新版本。0.2.5 修复了 `GroupCoordinatorPatch` 直接创建原生通信器时绕过量化的问题。先完成插件安装，再按下文启用。 [下载与安装指南](../../README.md#使用指南)
 
-使用 V2 和 TP4 时，可另设 `INFER_TURBO_SPLIT_MIXED_AR=1`，按长短段分别应用量化阈值。默认沿用整批归约。参见[混批调度与分段归约](mixed-prefill.md)。
+仅 `main` 源码支持以下分段归约选项，0.2.7 正式版未包含。使用 V2 和 TP4 时，可另设 `INFER_TURBO_SPLIT_MIXED_AR=1`，按长短段分别应用量化阈值。默认沿用整批归约。参见[混批调度与分段归约](mixed-prefill.md)。
 
 ## 启用条件与配置
 

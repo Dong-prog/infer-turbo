@@ -1,20 +1,24 @@
 # infer-ops 接入指南
 
-使用 [0.2.6 正式版双包](https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.6)时请参阅 [GDN 安装说明](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md)。本页描述 main 源码中的完整算子集。
+[0.2.7 正式版](../releases/0.2.7.md) 和 `main` 均支持下列 24 个算子。下文单独标注主干新增的路径。使用 0.2.6 时请参阅 [GDN 安装说明](https://github.com/NAIE-lab/infer-turbo/blob/0.2.6/docs/features/infer-ops-gdn.md)。
 
-适用于本仓库 main 源码、vLLM 和 vLLM Ascend 0.30.0、Ascend 910B（A2）。对照 infer-ops 算子目录（提交 `a590dfd4fa2026d784ec7f660fb7e039b9468ab7`）接入 24 个编译算子。七个领域独立控制，默认全部关闭。开启一个领域只允许匹配的调用走新路径，单个模型通常只命中其中一部分。
+适用于 vLLM 和 vLLM Ascend 0.30.0、Ascend 910B（A2）。对照 infer-ops 算子目录（提交 `a590dfd4fa2026d784ec7f660fb7e039b9468ab7`）接入 24 个编译算子。七个领域独立控制，默认全部关闭。开启一个领域只允许匹配的调用走新路径，单个模型通常只命中其中一部分。
 
 ## 安装和启用
 
-在每个 Worker 的环境中加载 CANN，安装与 Python、PyTorch、torch_npu、CANN 和硬件匹配的 infer-ops wheel。多卡 P2P 需要带 ACLSHMEM 支持的构建。在 infer-turbo 仓库根目录执行以下命令。示例使用 Python 3.12 和 Linux aarch64。
+在每个 Worker 的环境中加载 CANN，安装与 Python、PyTorch、torch_npu、CANN 和硬件匹配的 infer-ops wheel。多卡 P2P 需要带 ACLSHMEM 支持的构建。按[安装说明](../releases/0.2.7.md#安装双包)校验并解压 [0.2.7 离线双包](https://github.com/NAIE-lab/infer-turbo/releases/download/v0.30.0-infer-turbo-v0.2.7/infer-turbo-0.2.7-infer-ops-0.1.0.zip)，进入 `release-0.2.7` 目录后执行以下命令。示例使用 CPython 3.12 和 Linux aarch64。
 
 ```bash
-python -m pip install --no-deps /path/to/infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl
-python -m pip install --no-deps --no-build-isolation ./native/infer_ops
-python -m pip install --no-deps .
+sha256sum -c SHA256SUMS.txt &&
+python -m pip install --no-index --no-deps --force-reinstall \
+  ./infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl ./infer_turbo-0.2.7-py3-none-any.whl
+# 可选，仅需桥接的算子使用
+python -m pip install --no-index --no-deps --no-build-isolation --force-reinstall ./native/infer_ops
 ```
 
-主插件仍为纯 Python wheel。第二步构建独立扩展 `infer-turbo-aclnn`，需要 C++ 编译器、torch_npu 头文件和 `ASCEND_HOME_PATH`。表中标 **桥接** 的 12 个算子通过它调用算子包内的 ACLNN 接口。没有该扩展时，这些入口不安装，其余入口仍可使用。若使用带 SHMEM 的包，建议在启动前把包内动态库目录加入搜索路径，便于加载通信依赖。
+验证 `main` 时，按[源码安装说明](../../README.md#从源码安装)构建并安装主插件，另装匹配的 infer-ops。需要桥接时，在对应主干源码根目录执行上面的桥接编译命令。
+
+主插件仍为纯 Python wheel。最后一条命令构建独立扩展 `infer-turbo-aclnn`，需要 C++ 编译器、torch_npu 头文件和 `ASCEND_HOME_PATH`。表中标 **桥接** 的 12 个算子通过它调用算子包内的 ACLNN 接口。没有该扩展时，这些入口不安装，其余入口仍可使用。若使用带 SHMEM 的包，建议在启动前把包内动态库目录加入搜索路径，便于加载通信依赖。
 
 ```bash
 export LD_LIBRARY_PATH="$(python -c 'import infer_ops; print(infer_ops.get_shmem_lib_dir())'):${LD_LIBRARY_PATH:-}"
@@ -48,7 +52,7 @@ export INFER_TURBO_ENABLE_INFER_OPS_ATTENTION=1
 
 预热时按设备、流和本地投影形状预留一组 BF16 分页预填充缓冲区，行数取 `max_num_batched_tokens`。不同层在同一流上依次复用，避免算子记录流时延长整批投影底层存储的生命周期。纯解码不经过这组拷贝。显存规划需要计入这些常驻张量。混合批次只在 CPU 侧掩码确认推测请求连续排在开头时直接切片，其他顺序仍按原索引分组和回填。
 
-同一调度步内，各层可复用元数据上的分页读写索引，下一次构建元数据时重新计算。纯预填充可直接使用预留缓冲区输出。对不超过 256 行且每个输入底层存储均不超过 2 MiB 的 BF16 批次，可省去暂存拷贝。普通图直接返回投影结果，可中断图保留固定输出地址。上述路径随 GDN 开关启用，[混批调度与分段归约](mixed-prefill.md)需另行选择。
+**仅限 `main`，0.2.7 未包含。** 同一调度步内，各层可复用元数据上的分页读写索引，下一次构建元数据时重新计算。纯预填充可直接使用预留缓冲区输出。对不超过 256 行且每个输入底层存储均不超过 2 MiB 的 BF16 批次，可省去暂存拷贝。普通图直接返回投影结果，可中断图保留固定输出地址。上述路径随 GDN 开关启用，[混批调度与分段归约](mixed-prefill.md)需另行选择。
 
 分页路径要求 Q/K 和 V 头维均为 128，K 头数为 1、2、4、8 或 16，每组 1–4 个 V 头，卷积宽度 4、无偏置、SiLU、先 RMSNorm 后门控、ε=1e-6。PCP=DCP=1，无 KV 传输、LoRA 或动态权重传输。卷积缓存 BF16，SSM 为 BF16、FP16 或 FP32，槽位内部连续，外步幅可填充且按 32 字节对齐。预热调用公开的 `gdn.prepare_device`。持久状态按 [K,V] 保存，单步退回 Ascend 时转换相关槽位并在返回后恢复布局。
 
