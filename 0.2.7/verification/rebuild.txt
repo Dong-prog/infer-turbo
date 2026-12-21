@@ -1,0 +1,9 @@
+Processing .\.
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: infer-turbo
+  Building wheel for infer-turbo (pyproject.toml): started
+  Building wheel for infer-turbo (pyproject.toml): finished with status 'done'
+  Created wheel for infer-turbo: filename=infer_turbo-0.2.7-py3-none-any.whl size=61996 sha256=ee424487f0c31b14e0f098844e210a1e1c60b851f43417e1bdc7983283abe25c
+  Stored in directory: <home>/AppData\Local\Temp\pip-ephem-wheel-cache-545b8bbo\wheels\a1\a0\ba\0d3ceb22dfa21c368d10ea4aeb8899adfb5eb8624987d4805d
+Successfully built infer-turbo

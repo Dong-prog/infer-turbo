@@ -1,0 +1,151 @@
+{
+  "source": "ddd53a398dfc2990c6001375ccab6979c6cdd6c2",
+  "branch": "0.2.7",
+  "tree": "24352a099cdc6ae6e1cf4760c49e663339777922",
+  "version": "0.2.7",
+  "wheels": [
+    {
+      "filename": "infer_turbo-0.2.7-py3-none-any.whl",
+      "sha256": "ee424487f0c31b14e0f098844e210a1e1c60b851f43417e1bdc7983283abe25c",
+      "bytes": 61996
+    },
+    {
+      "filename": "infer_ops-0.1.0-cp312-cp312-linux_aarch64.whl",
+      "sha256": "7118f4e4454682ff50facc85c030a3ef8bd39df3d09015d4c92a52094783f59a",
+      "bytes": 5259470
+    }
+  ],
+  "vllm": "0.30.0",
+  "vllm-ascend": "0.30.0",
+  "requires_python": ">=3.10",
+  "operator_package": {
+    "from": "release-0.2.6",
+    "python": "cp312",
+    "platform": "linux_aarch64",
+    "device": "Ascend 910B (A2)",
+    "bridge": "native/infer_ops",
+    "operators": [
+      {
+        "name": "MegaGdnPrefillOp",
+        "requires_bridge": false
+      },
+      {
+        "name": "MegaGdnFullDecode",
+        "requires_bridge": false
+      },
+      {
+        "name": "MegaGdnDecode",
+        "requires_bridge": true
+      },
+      {
+        "name": "MegaGdnMtpDecode",
+        "requires_bridge": false
+      },
+      {
+        "name": "MegaChunkGdn",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmP2pAllreduceAddRmsNorm",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmP2pAllreduceAddRmsNormQuant",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmGammaAddRmsNormQuant",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmGammaAddRmsNorm",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmP2pAllgatherDim1",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmQwen38SplitQkvRmsnormRope",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmSplitQkvRmsnormMrope",
+        "requires_bridge": true
+      },
+      {
+        "name": "CascadeFlashDecode",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmLseMergeBshTnd",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmMoeGatingTopk8",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmMoeCombineSharedGate",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmMoeSwigluGating",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmFusedMoeDecode",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmSplitQkvzba",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmSplitBa",
+        "requires_bridge": true
+      },
+      {
+        "name": "XllmDsparkContextKvNormRope",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmDsparkSplitQkvRmsnormRope",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmDsparkMarkovDecode",
+        "requires_bridge": false
+      },
+      {
+        "name": "XllmW8a8QuantMatmul",
+        "requires_bridge": false
+      }
+    ]
+  },
+  "build": {
+    "python": "3.12.14",
+    "host": "win32",
+    "pip": "26.2.2",
+    "setuptools": "84.2.1",
+    "SOURCE_DATE_EPOCH": 1797815715,
+    "command": "python -m pip wheel --no-index --no-deps --no-build-isolation -w ../out ."
+  },
+  "checks": {
+    "unit_tests": 92,
+    "release_tests": 8,
+    "cpu_torch": "2.10.0+cpu",
+    "installed_entry_points": 2,
+    "matched_source_modules": 32,
+    "verified_wheel_records": 2,
+    "identical_rebuild": true,
+    "aclnn_symbol_pairs": 24,
+    "bridge_built": false,
+    "npu_tested": false,
+    "performance_tested": false
+  },
+  "tag": "v0.30.0-infer-turbo-v0.2.7",
+  "release": "https://github.com/NAIE-lab/infer-turbo/releases/tag/v0.30.0-infer-turbo-v0.2.7",
+  "published_at": "2026-12-21T02:52:11Z",
+  "release_id": 490636272
+}

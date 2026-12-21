@@ -1,0 +1,5 @@
+infer-turbo 0.2.7 torch 2.10.0+cpu
+Requires ['vllm==0.30.0', 'vllm-ascend==0.30.0']
+<build>\installed\infer_turbo\__init__.py
+vllm.general_plugins infer_turbo.plugin:register
+vllm.platform_plugins infer_turbo.plugin:register_platform_config
